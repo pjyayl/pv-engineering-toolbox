@@ -281,7 +281,7 @@ export default function CarbonReduction() {
               />
               <NumberField
                 label={locale === 'en' ? 'Annual degradation rate d_a' : '年衰减率 d_a'}
-                unit="%/年"
+                unit={locale === 'en' ? '%/yr' : '%/年'}
                 value={annualDegPct}
                 onChange={(v) => setField('annualDegPct', v)}
                 step={0.05}
@@ -289,7 +289,7 @@ export default function CarbonReduction() {
                 max={1.5}
                 help={
                   locale === 'en'
-                    ? 'Lifetime CO₂ = E₁ × Σ(1−d_a)^(y−1); keep it identical to the generation module so the two累计 agree'
+                    ? 'Lifetime CO₂ = E₁ × Σ(1−d_a)^(y−1); keep it identical to the generation module so both cumulative totals agree'
                     : '累计减排按 E₁ × Σ(1−d_a)^(y−1) 求和；请与「年发电量估算」的年衰减率保持一致，两处累计才对得上'
                 }
                 rangeHint={{ min: 0.3, max: 0.8, message: locale === 'en' ? 'Annual degradation is typically 0.3–0.8 %/yr' : '晶硅组件年衰减率通常 0.3～0.8 %/年' }}

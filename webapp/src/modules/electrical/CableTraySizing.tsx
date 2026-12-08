@@ -36,6 +36,7 @@ const DEFAULTS = {
   cableType: 'power' as 'power' | 'control',
   fillRatio: 40,
   extraLoadKgM: 30,
+  liveLoadKgM: 50,
   maxTrayLoadKgM: 150,
 };
 
@@ -156,7 +157,7 @@ export default function CableTraySizing() {
   const { locale } = useLocale();
   const copy = COPY[locale];
   const { state, setField, setState, reset } = useCalcState('cable-tray-sizing', DEFAULTS);
-  const { cables, trayHeight, cableType, fillRatio, extraLoadKgM, maxTrayLoadKgM } = state;
+  const { cables, trayHeight, cableType, fillRatio, extraLoadKgM, liveLoadKgM, maxTrayLoadKgM } = state;
 
   const updateRow = (idx: number, key: keyof CableRow, val: number) => {
     setState((prev) => ({
@@ -237,6 +238,7 @@ export default function CableTraySizing() {
         cableWeightKgM: 0,
         totalWeightKgM: 0,
         totalWeightKnM: 0,
+        serviceWeightKgM: 0,
         fillOk: true,
         heightOk: true,
         loadOk: true,
@@ -259,7 +261,9 @@ export default function CableTraySizing() {
     const stackHeight = estLayers === 1 ? maxOd : Math.max(maxOd, estLayers * avgOd);
 
     const cableWeightKgM = activeRows.reduce((sum, c) => sum + c.count * c.weightKgM, 0);
-    const totalWeightKgM = cableWeightKgM + extraLoadKgM;
+    const serviceWeightKgM = cableWeightKgM + extraLoadKgM;
+    // 设计荷载：自重+附件按 γG=1.3，施工/检修均布活荷载按 γQ=1.5（GB 55001-2021）
+    const totalWeightKgM = 1.3 * serviceWeightKgM + 1.5 * liveLoadKgM;
     const totalWeightKnM = (totalWeightKgM * 9.81) / 1000;
 
     const fillOk = actualFillRatio <= fillRatio;
@@ -282,11 +286,12 @@ export default function CableTraySizing() {
       cableWeightKgM,
       totalWeightKgM,
       totalWeightKnM,
+      serviceWeightKgM,
       fillOk,
       heightOk,
       loadOk,
     };
-  }, [cables, trayHeight, fillRatio, extraLoadKgM, maxTrayLoadKgM]);
+  }, [cables, trayHeight, fillRatio, extraLoadKgM, liveLoadKgM, maxTrayLoadKgM]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -411,6 +416,20 @@ export default function CableTraySizing() {
                 step={5}
                 min={0}
                 rangeHint={{ min: 15, max: 50, message: copy.extraLoadWarn }}
+              />
+              <NumberField
+                label={locale === 'en' ? 'Construction / maintenance live load' : '施工检修均布活荷载'}
+                unit="kg/m"
+                value={liveLoadKgM}
+                onChange={(v) => setField('liveLoadKgM', v)}
+                step={10}
+                min={0}
+                help={
+                  locale === 'en'
+                    ? 'Design load = 1.3 × (cable + accessory) + 1.5 × live load (GB 55001-2021); 50 kg/m ≈ 0.5 kN/m'
+                    : '设计荷载 = 1.3×(电缆+附件) + 1.5×活荷载（GB 55001-2021）；50 kg/m ≈ 0.5 kN/m'
+                }
+                rangeHint={{ min: 0, max: 100, message: locale === 'en' ? 'Typically 0–1.0 kN/m (0–100 kg/m)' : '常规 0～1.0 kN/m（0～100 kg/m）' }}
               />
               <NumberField
                 label={copy.maxTrayLoad}

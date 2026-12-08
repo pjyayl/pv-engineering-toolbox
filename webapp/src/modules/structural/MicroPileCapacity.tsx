@@ -299,7 +299,8 @@ export default function MicroPileCapacity() {
     const reqLength = Math.max(compReqL, pullReqL);
 
     const EI = 0.85 * ecConcrete * I0 * 1000;
-    const b0 = 0.9 * (1.5 * d + 0.5);
+    // m 法计算宽度 b0：d ≤ 1 m 取 b0 = 0.9(1.5d + 0.5)；d > 1 m 取 b0 = 0.9(d + 1)
+    const b0 = d <= 1 ? 0.9 * (1.5 * d + 0.5) : 0.9 * (d + 1);
     const alpha = Math.pow((m * 1000 * b0) / EI, 1 / 5);
     const alphaH = alpha * embedDepth;
     const RhaDisp = (0.75 * Math.pow(alpha, 3) * EI * x0a) / vx;

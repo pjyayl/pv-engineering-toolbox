@@ -27,6 +27,8 @@ const DEFAULTS = {
   muS: 1.3,
   muZ: 1.0,
   betaZ: 1.0,
+  structType: 'envelope' as 'envelope' | 'main',
+  betaGz: 1.7,
   tiltDeg: 10,
   area: 2.6,
   selfWeight: 0.18,
@@ -164,7 +166,10 @@ export default function BallastWeight() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, reset } = useCalcState('ballast-weight', DEFAULTS);
-  const { windSpeed, muS, muZ, betaZ, tiltDeg, area, selfWeight, safetyFactor, frictionMu, roofAllowableLoad, density, blockWeight } = state;
+  const { windSpeed, muS, muZ, betaZ, structType, betaGz, tiltDeg, area, selfWeight, safetyFactor, frictionMu, roofAllowableLoad, density, blockWeight } = state;
+
+  // 配重压块按围护结构校核，默认用阵风系数 βgz（GB 50009 8.1.1-2）；切主体结构时用 βz
+  const betaEff = structType === 'envelope' ? betaGz : betaZ;
 
   const isValid =
     Number.isFinite(windSpeed) &&
@@ -196,7 +201,7 @@ export default function BallastWeight() {
   const result = useMemo(() => {
     if (!isValid) return null;
     const w0 = (windSpeed * windSpeed) / 1600;
-    const wk = betaZ * muZ * muS * w0;
+    const wk = betaEff * muZ * muS * w0;
     const upliftForce = wk * area;
     const horizThrust = wk * area * Math.sin((tiltDeg * Math.PI) / 180);
     const selfForce = selfWeight * area;
@@ -317,14 +322,40 @@ export default function BallastWeight() {
               min={0.1}
               rangeHint={{ min: 0.5, max: 2.5, message: locale === 'en' ? 'Height variation coefficient μz is typically 0.5–2.5' : '高度变化系数 μz 通常在 0.5～2.5 之间' }}
             />
-            <NumberField
-              label={copy.betaZ}
-              value={betaZ}
-              onChange={(v) => setField('betaZ', v)}
-              step={0.05}
-              min={0.5}
-              rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Wind vibration coefficient βz is typically 1.0–2.0' : '风振系数 βz 通常在 1.0～2.0 之间' }}
+            <SelectField
+              label={locale === 'en' ? 'Structure type (GB 50009 8.1.1)' : '结构类型（GB 50009 8.1.1）'}
+              value={structType}
+              onChange={(v) => setField('structType', v as 'envelope' | 'main')}
+              options={[
+                { value: 'envelope', label: locale === 'en' ? 'Envelope — module / clamp / ballast (βgz)' : '围护结构——组件/压块/配重（βgz）' },
+                { value: 'main', label: locale === 'en' ? 'Main structure — support frame (βz)' : '主体结构——支架（βz）' },
+              ]}
             />
+            {structType === 'envelope' ? (
+              <NumberField
+                label={locale === 'en' ? 'Gust factor βgz' : '阵风系数 βgz'}
+                value={betaGz}
+                onChange={(v) => setField('betaGz', v)}
+                step={0.02}
+                min={1}
+                max={4}
+                help={
+                  locale === 'en'
+                    ? 'GB 50009 Table 8.6.1: ≈1.6 (A, 15 m), 1.7 (B, 10 m), 2.1 (C, 10 m), 2.8 (D, 10 m)'
+                    : 'GB 50009 表 8.6.1：A 类 15 m 约 1.6、B 类 10 m 约 1.7、C 类 10 m 约 2.1、D 类 10 m 约 2.8'
+                }
+                rangeHint={{ min: 1.4, max: 3.2, message: locale === 'en' ? 'βgz is typically 1.6–2.8' : '阵风系数通常 1.6～2.8' }}
+              />
+            ) : (
+              <NumberField
+                label={copy.betaZ}
+                value={betaZ}
+                onChange={(v) => setField('betaZ', v)}
+                step={0.05}
+                min={0.5}
+                rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Wind vibration coefficient βz is typically 1.0–2.0' : '风振系数 βz 通常在 1.0～2.0 之间' }}
+              />
+            )}
             <NumberField
               label={copy.tiltDeg}
               unit="°"

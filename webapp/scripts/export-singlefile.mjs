@@ -40,12 +40,14 @@ let html = indexHtml.replace(
 
 html = html.replace(
   '</head>',
-  `  <style>${cssContent}</style>\n  </head>`,
+  () => `  <style>${cssContent}</style>\n  </head>`,
 );
 
+// 用函数式替换：字符串式 replace 会把包内的 $& / $' / $\` 当成替换模式，
+// 导致产物被注入 "</body>" 之类的垃圾并直接语法错误（本次就是整页白屏的根因）
 html = html.replace(
   '</body>',
-  `  <script>${safeJs}</script>\n  </body>`,
+  () => `  <script>${safeJs}</script>\n  </body>`,
 );
 
 fs.writeFileSync(outHtmlPath, html, 'utf8');

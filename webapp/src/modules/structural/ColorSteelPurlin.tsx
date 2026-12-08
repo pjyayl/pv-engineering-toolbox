@@ -44,6 +44,10 @@ const DEFAULTS = {
   span: 1250,
   boltTension: 6.22,
   frictionMu: 0.2,
+  gammaGStr: '1.3',
+  gammaQStr: '1.5',
+  structType: 'envelope' as 'envelope' | 'main',
+  betaGz: 1.7,
 };
 
 const toRad = (d: number) => (d * Math.PI) / 180;
@@ -218,6 +222,10 @@ export default function ColorSteelPurlin() {
     span,
     boltTension,
     frictionMu,
+    gammaGStr,
+    gammaQStr,
+    structType,
+    betaGz,
   } = state;
 
   const section = useMemo(() => {
@@ -246,6 +254,11 @@ export default function ColorSteelPurlin() {
     muZ > 0 &&
     Number.isFinite(betaZ) &&
     betaZ > 0 &&
+    (structType === 'main' || (Number.isFinite(betaGz) && betaGz > 0)) &&
+    Number.isFinite(parseFloat(gammaGStr)) &&
+    parseFloat(gammaGStr) > 0 &&
+    Number.isFinite(parseFloat(gammaQStr)) &&
+    parseFloat(gammaQStr) > 0 &&
     Number.isFinite(muS1) &&
     Number.isFinite(s0) &&
     s0 >= 0 &&
@@ -277,16 +290,23 @@ export default function ColorSteelPurlin() {
 
   const result = useMemo(() => {
     if (!isValid) return null;
-    const wk = betaZ * muZ * muS1 * w0;
+    // 檩条属围护构件：阵风系数 βgz（GB 50009 8.1.1-2）；主体结构工况用 βz
+    const betaEff = structType === 'envelope' ? betaGz : betaZ;
+    const wk = betaEff * muZ * muS1 * w0;
     const sk = muR * s0;
     const aR = toRad(angle);
     const cosA = Math.cos(aR);
     const sinA = Math.sin(aR);
 
-    const c1 = 1.2 * cosA * gk + 1.4 * wk + 1.4 * 0.7 * cosA * sk;
-    const c2 = 1.2 * cosA * gk + 1.4 * cosA * sk + 1.4 * 0.6 * wk;
-    const c3 = 1.0 * cosA * gk + 1.4 * wk;
-    const sBasic = pickGoverning([c1, c2, c3]);
+    const gammaG = parseFloat(gammaGStr);
+    const gammaQ = parseFloat(gammaQStr);
+
+    const c1 = gammaG * cosA * gk + gammaQ * wk + gammaQ * 0.7 * cosA * sk;
+    const c2 = gammaG * cosA * gk + gammaQ * cosA * sk + gammaQ * 0.6 * wk;
+    const c3 = gammaG * cosA * gk + gammaQ * wk;
+    // 永久荷载控制的组合（GB 55001-2021：γG 取 1.35），旧版 1.0 永久荷载工况由它替代
+    const c3b = 1.35 * cosA * gk;
+    const sBasic = pickGoverning([c1, c2, c3, c3b]);
 
     const c4 = gk * cosA + wk + 0.7 * sk * cosA;
     const c5 = gk * cosA + sk * cosA + 0.6 * wk;
@@ -324,7 +344,7 @@ export default function ColorSteelPurlin() {
     const maxAllowSpanMm = Math.min(maxSpanBendMm, maxSpanDeflMm);
 
     const rv = (qBasic * L) / 2;
-    const rh = ((1.2 * sinA * gk + 1.2 * sinA * sk) * D1m * D2m) / 2;
+    const rh = ((gammaG * sinA * gk + gammaQ * sinA * sk + gammaQ * sinA * wk) * D1m * D2m) / 2;
     const fkh = frictionMu * boltTension;
     const slipUtil = fkh > 1e-9 ? (rh / fkh) * 100 : rh === 0 ? 0 : Infinity;
     const slipOk = rh <= fkh;
@@ -353,7 +373,7 @@ export default function ColorSteelPurlin() {
       slipOk,
       allOk,
     };
-  }, [isValid, w0, muZ, betaZ, muS1, s0, muR, gk, angle, spanType, section.I, section.W, E, fa, d1, d2, span, boltTension, frictionMu]);
+  }, [isValid, w0, muZ, betaZ, structType, betaGz, muS1, s0, muR, gk, angle, gammaGStr, gammaQStr, spanType, section.I, section.W, E, fa, d1, d2, span, boltTension, frictionMu]);
 
   const kpis: CalcKpiItem[] = [
     {
@@ -406,6 +426,51 @@ export default function ColorSteelPurlin() {
         inputs={
           <>
             <div className="calc-group-label">{copy.loadGroup}</div>
+            <div className="calc-row-2col">
+              <SelectField
+                label={locale === 'en' ? 'Dead load factor γG' : '永久荷载分项系数 γG'}
+                value={gammaGStr}
+                onChange={(v) => setField('gammaGStr', v)}
+                options={[
+                  { value: '1.3', label: locale === 'en' ? '1.3 (GB 55001-2021, unfavourable)' : '1.3（GB 55001-2021 / GB 50009-2012 不利）' },
+                  { value: '1.2', label: locale === 'en' ? '1.2 (GB 50009-2001 legacy)' : '1.2（GB 50009-2001 旧版）' },
+                ]}
+              />
+              <SelectField
+                label={locale === 'en' ? 'Variable load factor γQ' : '可变荷载分项系数 γQ'}
+                value={gammaQStr}
+                onChange={(v) => setField('gammaQStr', v)}
+                options={[
+                  { value: '1.5', label: locale === 'en' ? '1.5 (GB 55001-2021)' : '1.5（GB 55001-2021）' },
+                  { value: '1.4', label: locale === 'en' ? '1.4 (GB 50009-2012)' : '1.4（GB 50009-2012 参考）' },
+                ]}
+              />
+            </div>
+            <SelectField
+              label={locale === 'en' ? 'Structure type (GB 50009 8.1.1)' : '结构类型（GB 50009 8.1.1）'}
+              value={structType}
+              onChange={(v) => setField('structType', v as 'envelope' | 'main')}
+              options={[
+                { value: 'envelope', label: locale === 'en' ? 'Envelope — purlin (βgz, default)' : '围护结构——檩条（βgz，默认）' },
+                { value: 'main', label: locale === 'en' ? 'Main structure (βz)' : '主体结构（βz）' },
+              ]}
+            />
+            {structType === 'envelope' ? (
+              <NumberField
+                label={locale === 'en' ? 'Gust factor βgz' : '阵风系数 βgz'}
+                value={betaGz}
+                onChange={(v) => setField('betaGz', v)}
+                step={0.02}
+                min={1}
+                max={4}
+                help={
+                  locale === 'en'
+                    ? 'GB 50009 Table 8.6.1: ≈1.6 (A, 15 m), 1.7 (B, 10 m), 2.1 (C, 10 m), 2.8 (D, 10 m)'
+                    : 'GB 50009 表 8.6.1：A 类 15 m 约 1.6、B 类 10 m 约 1.7、C 类 10 m 约 2.1、D 类 10 m 约 2.8'
+                }
+                rangeHint={{ min: 1.4, max: 3.2, message: locale === 'en' ? 'βgz is typically 1.6–2.8' : '阵风系数通常 1.6～2.8' }}
+              />
+            ) : null}
             <NumberField
               label={copy.w0}
               unit="kN/m²"

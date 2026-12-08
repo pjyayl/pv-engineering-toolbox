@@ -66,6 +66,10 @@ const DEFAULTS = {
   ] as CircuitItem[],
   phase: 'three' as 'three' | 'single',
   voltage: 380,
+  // 载流量表为「空气中、环境 30 ℃、单回路」基准值，工程上按敷设方式与环境温度修正
+  ampacityK: 0.9,
+  // 安装点预期短路电流（kA），填 0 表示未提供，仅给出经验等级提示
+  ikKa: 0,
   marginFactor: 1.25,
 };
 
@@ -192,23 +196,24 @@ const COPY = {
   },
 };
 
-function matchCableRef(reqAmpacity: number): { text: string; izAmp: number } {
+function matchCableRef(reqAmpacity: number, k = 1): { text: string; izAmp: number } {
+  const iz = (base: number) => Math.round(base * k);
   if (reqAmpacity <= 0) {
-    return { text: '2.5 mm² (Iz ≈ 24 A)', izAmp: 24 };
+    return { text: `2.5 mm² (Iz ≈ ${iz(24)} A)`, izAmp: iz(24) };
   }
-  const single = CU_XLPE_AMPACITY.find((c) => c.amp >= reqAmpacity);
+  const single = CU_XLPE_AMPACITY.find((c) => iz(c.amp) >= reqAmpacity);
   if (single) {
-    return { text: `${single.s} mm² (Iz ≈ ${single.amp} A)`, izAmp: single.amp };
+    return { text: `${single.s} mm² (Iz ≈ ${iz(single.amp)} A)`, izAmp: iz(single.amp) };
   }
   for (let n = 2; n <= 12; n++) {
     const perRun = reqAmpacity / n;
-    const match = CU_XLPE_AMPACITY.find((c) => c.amp >= perRun && c.s >= 95);
+    const match = CU_XLPE_AMPACITY.find((c) => iz(c.amp) >= perRun && c.s >= 95);
     if (match) {
-      const izTotal = n * match.amp;
+      const izTotal = n * iz(match.amp);
       return { text: `${n} × ${match.s} mm² (Iz ≈ ${izTotal} A)`, izAmp: izTotal };
     }
   }
-  const maxTotal = 12 * 477;
+  const maxTotal = 12 * iz(477);
   return { text: `> 12 × 300 mm²`, izAmp: maxTotal };
 }
 
@@ -217,7 +222,7 @@ export default function PanelLoad() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, setState, reset } = useCalcState('panel-load', DEFAULTS);
-  const { calcMode, capacity, demandFactor, cosPhi, coincidenceFactor, circuits, phase, voltage, marginFactor } = state;
+  const { calcMode, capacity, demandFactor, cosPhi, coincidenceFactor, circuits, phase, voltage, marginFactor, ampacityK, ikKa } = state;
 
   const addCircuitPreset = (p: CircuitPreset) => {
     setState((prev) => ({
@@ -315,18 +320,22 @@ export default function PanelLoad() {
     const breakerLoadPct = stdBreaker ? (current / stdBreaker) * 100 : null;
     const breakerType =
       stdBreaker === null ? copy.breakerCustom : stdBreaker <= 63 ? copy.breakerMcb : stdBreaker <= 800 ? copy.breakerMccb : copy.breakerAcb;
-    const icuHint =
-      stdBreaker === null
-        ? '≥ 65–85 kA'
+    const icuNote = locale === 'en' ? ' (empirical — verify against Ik at the installation point)' : '（经验值，需按安装点短路电流复核）';
+    const icuHint = ikKa > 0
+      ? locale === 'en'
+        ? `≥ ${(ikKa * 1.1).toFixed(1)} kA (site Ik ${ikKa} kA × 1.1)`
+        : `≥ ${(ikKa * 1.1).toFixed(1)} kA（按安装点预期短路电流 ${ikKa} kA × 1.1）`
+      : stdBreaker === null
+        ? `≥ 65–85 kA${icuNote}`
         : stdBreaker <= 63
-          ? '6–10 kA'
+          ? `6–10 kA${icuNote}`
           : stdBreaker <= 250
-            ? '25–36 kA'
+            ? `25–36 kA${icuNote}`
             : stdBreaker <= 800
-              ? '36–50 kA'
-              : '50–85 kA';
+              ? `36–50 kA${icuNote}`
+              : `50–85 kA${icuNote}`;
     const targetIz = stdBreaker !== null ? stdBreaker : breakerCalc;
-    const cableRef = matchCableRef(targetIz);
+    const cableRef = matchCableRef(targetIz, ampacityK);
     const coordOk = stdBreaker !== null && current <= stdBreaker && stdBreaker <= cableRef.izAmp;
 
     return {
@@ -346,7 +355,7 @@ export default function PanelLoad() {
       cableRef,
       coordOk,
     };
-  }, [calcMode, capacity, demandFactor, cosPhi, coincidenceFactor, circuits, phase, voltage, marginFactor, copy]);
+  }, [calcMode, capacity, demandFactor, cosPhi, coincidenceFactor, circuits, phase, voltage, marginFactor, ampacityK, ikKa, copy]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -524,6 +533,34 @@ export default function PanelLoad() {
                 step={0.05}
                 min={1}
                 rangeHint={{ min: 1.15, max: 1.35, message: copy.marginWarn }}
+              />
+              <NumberField
+                label={locale === 'en' ? 'Ampacity correction K' : '载流量修正系数 K'}
+                value={ampacityK}
+                onChange={(v) => setField('ampacityK', v)}
+                step={0.05}
+                min={0.5}
+                max={1.2}
+                help={
+                  locale === 'en'
+                    ? 'IEC 60364 table values are for air, 30 °C, single circuit. Tray/in-tray grouping and 40–50 °C ambient give K ≈ 0.8–0.9'
+                    : 'IEC 60364 表值为「空气中、30 ℃、单回路」；桥架/穿管成束与 40～50 ℃ 环境温度下 K 约 0.8～0.9'
+                }
+                rangeHint={{ min: 0.7, max: 1.0, message: locale === 'en' ? 'K is typically 0.7–1.0' : '修正系数通常 0.7～1.0' }}
+              />
+              <NumberField
+                label={locale === 'en' ? 'Prospective short-circuit current Ik' : '安装点预期短路电流 Ik'}
+                unit="kA"
+                value={ikKa}
+                onChange={(v) => setField('ikKa', v)}
+                step={1}
+                min={0}
+                help={
+                  locale === 'en'
+                    ? '0 = not provided (only an empirical Icu tier is shown). Enter the value from the grid study to get an explicit Icu requirement'
+                    : '填 0 表示未提供（只给经验 Icu 等级）；按短路计算书填入后可给出明确的 Icu 要求'
+                }
+                rangeHint={{ min: 0, max: 65, message: locale === 'en' ? 'Typical 6–65 kA' : '常规 6～65 kA' }}
               />
             </div>
           </>

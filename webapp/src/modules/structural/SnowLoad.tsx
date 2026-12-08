@@ -19,6 +19,7 @@ const DEFAULTS = {
   beta: 30,
   snowMode: 'sliding' as SnowMode,
   customMuR: 1.0,
+  driftMuR: 1.4,
   gammaQStr: '1.5',
   panelArea: 2.58,
   ratedSnowPa: 5400,
@@ -36,7 +37,7 @@ const COPY = {
     snowMode: '积雪滑移/堆积工况（μr 模型）',
     modeSliding: '无障碍自由滑落（GB 50009：≤25°取1.0，≥60°取0）',
     modeBlocked: '下沿受阻/无法滑落（女儿墙/低离地阵列：μr = 1.0）',
-    modeDrift: '高低跨/风吹雪堆积区（参考取 μr = 1.25）',
+    modeDrift: '高低跨/风吹雪堆积区（μr 按表取 1.4～2.0，可调）',
     modeCustom: '自定义积雪分布系数 μr',
     customMuR: '自定义积雪分布系数 μr',
     gammaQ: '雪荷载分项系数 γQ',
@@ -76,7 +77,7 @@ const COPY = {
     snowMode: 'Snow sliding / accumulation condition',
     modeSliding: 'Free sliding (GB 50009: 1.0 ≤25°, linear to 0 ≥60°)',
     modeBlocked: 'Blocked / no sliding (parapet or low clearance: μr = 1.0)',
-    modeDrift: 'Roof step / wind-drift zone (reference μr = 1.25)',
+    modeDrift: 'Roof step / wind-drift zone (μr 1.4–2.0 per table, editable)',
     modeCustom: 'Custom distribution coeff. μr',
     customMuR: 'Custom snow distribution coeff. μr',
     gammaQ: 'Snow load partial factor γQ',
@@ -112,7 +113,7 @@ export default function SnowLoad() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, reset } = useCalcState('snow-load', DEFAULTS);
-  const { s0, beta, snowMode, customMuR, gammaQStr, panelArea, ratedSnowPa } = state;
+  const { s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa } = state;
 
   const gammaQ = parseFloat(gammaQStr);
   const isValid =
@@ -122,6 +123,7 @@ export default function SnowLoad() {
     beta >= 0 &&
     beta <= 90 &&
     (snowMode !== 'custom' || (Number.isFinite(customMuR) && customMuR >= 0)) &&
+    (snowMode !== 'drift' || (Number.isFinite(driftMuR) && driftMuR > 0)) &&
     Number.isFinite(gammaQ) &&
     gammaQ > 0 &&
     Number.isFinite(panelArea) &&
@@ -133,7 +135,7 @@ export default function SnowLoad() {
     if (!isValid) return null;
     let muR: number;
     if (snowMode === 'blocked') muR = 1.0;
-    else if (snowMode === 'drift') muR = 1.25;
+    else if (snowMode === 'drift') muR = driftMuR;
     else if (snowMode === 'custom') muR = customMuR;
     else if (beta <= 25) muR = 1.0;
     else if (beta <= 60) muR = 1.0 - (beta - 25) / 35;
@@ -220,6 +222,22 @@ export default function SnowLoad() {
                 step={0.05}
                 min={0}
                 rangeHint={{ min: 0, max: 2.0, message: locale === 'en' ? 'Snow distribution coeff. μr is typically 0–2.0' : '积雪分布系数 μr 通常在 0～2.0 之间' }}
+              />
+            ) : null}
+            {snowMode === 'drift' ? (
+              <NumberField
+                label={locale === 'en' ? 'Drift zone μr' : '堆积区积雪分布系数 μr'}
+                value={driftMuR}
+                onChange={(v) => setField('driftMuR', v)}
+                step={0.1}
+                min={0.5}
+                max={4}
+                help={
+                  locale === 'en'
+                    ? 'GB 50009 Table 7.2.1 items 5–6: lower roof beside a step/parapet, μr ≈ 1.4–2.0 growing with h/s0; the sliding case (0.4–1.4) is a different item'
+                    : 'GB 50009 表 7.2.1 项次 5、6：高低跨/女儿墙旁的低层面 μr 取 1.4～2.0，随高差与基本雪压之比增大；与「滑移堆积」工况（0.4～1.4）不是同一条'
+                }
+                rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Drift μr is typically 1.4–2.0' : '堆积区 μr 常规取 1.4～2.0' }}
               />
             ) : null}
             <SelectField

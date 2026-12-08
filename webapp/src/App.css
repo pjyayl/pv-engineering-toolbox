@@ -2983,11 +2983,24 @@ table.calc-subtable tr:last-child td {
     line-height: 1.45;
     box-shadow: none;
   }
-  .print-disclaimer {
-    margin-top: 10px;
-    font-size: 10.5px;
-    color: #6e6e73;
-    border-top: 1px solid #d2d2d7;
-    padding-top: 6px;
+  /* 打印分页优化：输入项改双栏排布，把一整页输入压到半页；标题不断尾 */
+  .inputs-col .calc-col-body {
+    columns: 2;
+    column-gap: 8mm;
+  }
+  .calc-col-body > * {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .calc-col-header,
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  .inputs-col,
+  .results-col {
+    break-inside: auto;
   }
 }

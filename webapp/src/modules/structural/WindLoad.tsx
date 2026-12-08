@@ -36,6 +36,8 @@ const DEFAULTS = {
   muZ: 1.0,
   muS: 1.3,
   betaZ: 1.0,
+  structType: 'envelope' as 'envelope' | 'main',
+  betaGz: 1.7,
   loadDir: 'uplift' as 'uplift' | 'downward',
   gammaQStr: '1.5',
   panelArea: 2.58,
@@ -153,7 +155,10 @@ export default function WindLoad() {
   const copy = COPY[locale];
   const { values, setValue } = useSharedValues();
   const { state, setField, reset } = useCalcState('wind-load', DEFAULTS);
-  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, betaZ, loadDir, gammaQStr, panelArea, ratedWindPa } = state;
+  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, betaZ, structType, betaGz, loadDir, gammaQStr, panelArea, ratedWindPa } = state;
+
+  // 组件/压块/檩条属围护结构，按 GB 50009 8.1.1-2 用阵风系数 βgz；支架主体结构用风振系数 βz
+  const betaEff = structType === 'envelope' ? betaGz : betaZ;
 
   const effectiveMuZ = muZMode === 'auto' ? (Number.isFinite(heightZ) && heightZ >= 0 ? computeGbMuZ(terrain, heightZ) : NaN) : muZ;
   const gammaQ = parseFloat(gammaQStr);
@@ -166,6 +171,7 @@ export default function WindLoad() {
     muS >= 0 &&
     Number.isFinite(betaZ) &&
     betaZ > 0 &&
+    (structType === 'main' || (Number.isFinite(betaGz) && betaGz > 0)) &&
     Number.isFinite(gammaQ) &&
     gammaQ > 0 &&
     Number.isFinite(panelArea) &&
@@ -176,7 +182,7 @@ export default function WindLoad() {
   const result = useMemo(() => {
     if (!isValid) return null;
     const w0 = (windSpeed * windSpeed) / 1600;
-    const wk = betaZ * effectiveMuZ * muS * w0;
+    const wk = betaEff * effectiveMuZ * muS * w0;
     const wkPa = wk * 1000;
     const wDesign = gammaQ * wk;
     const wDesignPa = wDesign * 1000;
@@ -186,7 +192,7 @@ export default function WindLoad() {
     const pass = wDesignPa <= ratedWindPa;
     const marginPct = ((ratedWindPa - wDesignPa) / ratedWindPa) * 100;
     return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct };
-  }, [isValid, windSpeed, effectiveMuZ, muS, betaZ, gammaQ, panelArea, ratedWindPa]);
+  }, [isValid, windSpeed, effectiveMuZ, muS, betaZ, betaEff, gammaQ, panelArea, ratedWindPa]);
 
   useEffect(() => {
     setValue('designWindKpa', result && Number.isFinite(result.wk) ? result.wk : null);
@@ -301,14 +307,45 @@ export default function WindLoad() {
                     : '体型系数通常在 1.0～2.2 之间，超出该范围请核实取值',
               }}
             />
-            <NumberField
-              label={copy.betaZ}
-              value={betaZ}
-              onChange={(v) => setField('betaZ', v)}
-              step={0.05}
-              min={0.5}
-              rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Wind vibration coefficient βz is typically 1.0–2.0' : '风振系数 βz 通常在 1.0～2.0 之间' }}
+            <SelectField
+              label={locale === 'en' ? 'Structure type (GB 50009 8.1.1)' : '结构类型（GB 50009 8.1.1）'}
+              value={structType}
+              onChange={(v) => setField('structType', v as 'envelope' | 'main')}
+              options={[
+                { value: 'envelope', label: locale === 'en' ? 'Envelope — module / clamp / purlin (βgz)' : '围护结构——组件/压块/檩条（βgz）' },
+                { value: 'main', label: locale === 'en' ? 'Main structure — support frame (βz)' : '主体结构——支架（βz）' },
+              ]}
+              help={
+                locale === 'en'
+                  ? 'Envelope components use the gust factor βgz; main structures use the wind-vibration coefficient βz'
+                  : '围护构件按阵风系数 βgz 取值，主体结构按风振系数 βz 取值；两者不可混用'
+              }
             />
+            {structType === 'envelope' ? (
+              <NumberField
+                label={locale === 'en' ? 'Gust factor βgz' : '阵风系数 βgz'}
+                value={betaGz}
+                onChange={(v) => setField('betaGz', v)}
+                step={0.02}
+                min={1}
+                max={4}
+                help={
+                  locale === 'en'
+                    ? 'GB 50009 Table 8.6.1: about 1.6 (A, 15 m), 1.7 (B, 10 m), 2.1 (C, 10 m), 2.8 (D, 10 m) — look up by terrain and height'
+                    : 'GB 50009 表 8.6.1：A 类 15 m 约 1.6、B 类 10 m 约 1.7、C 类 10 m 约 2.1、D 类 10 m 约 2.8，按地貌与高度查表'
+                }
+                rangeHint={{ min: 1.4, max: 3.2, message: locale === 'en' ? 'βgz is typically 1.6–2.8' : '阵风系数通常 1.6～2.8' }}
+              />
+            ) : (
+              <NumberField
+                label={copy.betaZ}
+                value={betaZ}
+                onChange={(v) => setField('betaZ', v)}
+                step={0.05}
+                min={0.5}
+                rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Wind vibration coefficient βz is typically 1.0–2.0' : '风振系数 βz 通常在 1.0～2.0 之间' }}
+              />
+            )}
             <SelectField
               label={copy.loadDir}
               value={loadDir}
