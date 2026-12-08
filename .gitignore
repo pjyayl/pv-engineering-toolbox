@@ -1,0 +1,17 @@
+# Dependencies & build outputs
+webapp/node_modules/
+webapp/dist/
+desktop/packages/
+desktop/build/
+
+# Compiled binaries & intermediates
+*.exe
+*.obj
+*.res
+*.pdb
+*.ilk
+*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+Thumbs.db
