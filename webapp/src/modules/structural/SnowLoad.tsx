@@ -15,6 +15,7 @@ const AREA_PRESETS = [
 type SnowMode = 'sliding' | 'blocked' | 'drift' | 'custom';
 
 const DEFAULTS = {
+  stepHeight: 0,
   s0: 0.4,
   beta: 30,
   snowMode: 'sliding' as SnowMode,
@@ -27,6 +28,10 @@ const DEFAULTS = {
 
 const COPY = {
   zh: {
+    stepHeight: '相邻屋面高差 h',
+    stepHeightHelp: '高低跨屋面取高差（m），无高差填 0；按 GB 50009 表 7.2.1 项 6 取 μr=2.0',
+    driftLength: '积雪堆积影响长度 2h',
+    driftLengthHelp: '堆积长度取 2h 且不大于 8 m，超出部分按均匀积雪考虑',
     title: '雪荷载计算',
     description:
       '按《建筑结构荷载规范》GB 50009 屋面积雪分布系数法估算光伏阵列表面的雪荷载标准值与设计值（sk = μr · s0），支持自由滑落折减、受阻不滑落、高低跨堆积及自定义 μr，并与组件正面机械荷载等级校核。',
@@ -67,6 +72,10 @@ const COPY = {
     invalidMsg: '请检查输入：基本雪压 s0 ≥ 0、μr ≥ 0、倾角 β 在 0°～90° 之间，组件面积与额定荷载须大于 0。',
   },
   en: {
+    stepHeight: 'Adjacent roof step h',
+    stepHeightHelp: 'Step height (m) for multi-level roofs; 0 if none — GB 50009 Table 7.2.1 item 6 gives μr = 2.0',
+    driftLength: 'Drift length 2h',
+    driftLengthHelp: 'Drift length = 2h but not more than 8 m; beyond that use uniform snow load',
     title: 'Snow Load Calculation',
     description:
       'Estimates characteristic and design snow loads on a PV array (sk = μr · s0) per GB 50009, supporting free-sliding slope reduction, snow-blocked edges, roof-valley drift, or custom μr, plus module mechanical rating check.',
@@ -113,7 +122,7 @@ export default function SnowLoad() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, reset } = useCalcState('snow-load', DEFAULTS);
-  const { s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa } = state;
+  const { s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa, stepHeight } = state;
 
   const gammaQ = parseFloat(gammaQStr);
   const isValid =
@@ -158,8 +167,9 @@ export default function SnowLoad() {
     const forceKgf = (force * 1000) / 9.8;
     const pass = sNormalPa <= ratedSnowPa;
     const marginPct = ((ratedSnowPa - sNormalPa) / ratedSnowPa) * 100;
-    return { muR, sk, skPa, sDesign, sDesignPa, sNormal, sNormalPa, snowDepthCm, force, forceDesign, forceKgf, pass, marginPct };
-  }, [isValid, s0, beta, snowMode, customMuR, gammaQ, panelArea, ratedSnowPa]);
+    const driftLengthM = stepHeight > 0 ? Math.min(2 * stepHeight, 8) : 0;
+    return { muR, sk, skPa, sDesign, sDesignPa, sNormal, sNormalPa, snowDepthCm, force, forceDesign, forceKgf, pass, marginPct, driftLengthM };
+  }, [isValid, s0, beta, snowMode, customMuR, gammaQ, panelArea, ratedSnowPa, stepHeight, driftMuR]);
 
   const kpis: CalcKpiItem[] = [
     { label: copy.kpiSk, value: result ? result.sk.toFixed(3) : '—', unit: result ? 'kN/m²' : undefined, tone: result ? 'good' : 'bad' },
@@ -240,6 +250,16 @@ export default function SnowLoad() {
                 rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Drift μr is typically 1.4–2.0' : '堆积区 μr 常规取 1.4～2.0' }}
               />
             ) : null}
+            <NumberField
+              label={copy.stepHeight}
+              unit="m"
+              help={copy.stepHeightHelp}
+              value={stepHeight}
+              onChange={(v) => setField('stepHeight', v)}
+              step={0.1}
+              min={0}
+              max={20}
+            />
             <SelectField
               label={copy.gammaQ}
               value={gammaQStr}
@@ -292,6 +312,9 @@ export default function SnowLoad() {
         results={
           result ? (
             <>
+              {result.driftLengthM > 0 ? (
+                <ResultRow label={copy.driftLength} value={result.driftLengthM.toFixed(1)} unit="m" tone="warn" />
+              ) : null}
               <ResultRow label={copy.muR} value={result.muR.toFixed(3)} />
               <ResultRow label={copy.sk} value={result.sk.toFixed(4)} unit="kN/m²" tone="good" />
               <ResultRow label={copy.skPa} value={result.skPa.toFixed(0)} unit="Pa" />

@@ -19,6 +19,9 @@ const TARIFF_PRESETS = [
   { id: 'res', selfRatio: 40, selfTariff: 0.55, exportTariff: 0.38, zh: '户用余电上网 (40%)', en: 'Residential 40%' },
 ] as const;
 
+/** 中国典型月辐照占比（%），程序自动归一到 100% */
+const MONTH_SHARE = [5.5, 6.2, 8.6, 9.7, 10.6, 10.2, 9.5, 9.3, 8.4, 7.6, 6.4, 5.4];
+
 const DEFAULTS = {
   capacity: 1000,
   peakHours: 1300,
@@ -33,6 +36,10 @@ const DEFAULTS = {
 
 const COPY = {
   zh: {
+    monthHeader: '月份',
+    monthEnergy: '月发电量',
+    monthChartTitle: '逐月发电量分布（按典型月辐照占比）',
+    peakMonth: '峰值月',
     title: '年发电量与收益估算',
     description:
       '按装机容量、年等效峰值日照小时数与系统综合效率（PR）计算理论基准发电量 E0 = Pmp × H × PR，并计入首年及逐年衰减计算第 1 年实际发电量 E1、容量系数、全寿命周期累计发电量与售电收益。',
@@ -87,6 +94,10 @@ const COPY = {
     invalidInput: '请输入有效的参数：装机容量 > 0、峰值日照 ≥ 0、PR 在 (0, 1]、年限 1～40 年、衰减率 [0, 100)、自用比例 [0, 100]、电价 ≥ 0。',
   },
   en: {
+    monthHeader: 'Month',
+    monthEnergy: 'Monthly energy',
+    monthChartTitle: 'Monthly generation (typical irradiation share)',
+    peakMonth: 'Peak month',
     title: 'Annual Generation & Revenue Estimate',
     description:
       'Computes nominal base generation E0 = Pmp × H × PR and applies first-year and annual degradation consistently across Year-1 yield E1, capacity factor, lifetime cumulative MWh, chart bars, and revenue.',
@@ -194,6 +205,12 @@ export default function AnnualGeneration() {
     const year1RevCny = year1Energy * blendedTariff;
     const lifetimeRevCny = lifetimeKwh * blendedTariff;
 
+    const shareSum = MONTH_SHARE.reduce((a, b) => a + b, 0);
+    const months = MONTH_SHARE.map((sh, idx) => ({
+      month: idx + 1,
+      energy: (year1Energy * sh) / shareSum,
+    }));
+    const peakMonth = months.reduce((best, m) => (m.energy > best.energy ? m : best), months[0]);
     return {
       nominalEnergy,
       year1Energy,
@@ -205,6 +222,8 @@ export default function AnnualGeneration() {
       blendedTariff,
       year1RevCny,
       lifetimeRevCny,
+      months,
+      peakMonth,
     };
   }, [capacity, peakHours, pr, lifetimeYears, firstYearDeg, annualDeg, selfUseRatio, selfUseTariff, exportTariff]);
 
@@ -392,6 +411,30 @@ export default function AnnualGeneration() {
         results={
           result ? (
             <>
+              <table className="calc-subtable">
+                <thead>
+                  <tr>
+                    <th>{copy.monthHeader}</th>
+                    <th>{copy.monthEnergy} (kWh)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.months.map((m) => (
+                    <tr key={m.month}>
+                      <td>{m.month}</td>
+                      <td>{Math.round(m.energy).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <ResultRow
+                label={copy.peakMonth}
+                value={
+                  locale === 'zh'
+                    ? `${result.peakMonth.month} 月（${Math.round(result.peakMonth.energy).toLocaleString()} kWh）`
+                    : `Month ${result.peakMonth.month} (${Math.round(result.peakMonth.energy).toLocaleString()} kWh)`
+                }
+              />
               <ResultRow
                 label={copy.nominalEnergy}
                 value={(result.nominalEnergy / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })}

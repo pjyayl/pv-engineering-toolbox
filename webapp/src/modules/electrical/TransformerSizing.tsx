@@ -54,10 +54,14 @@ const DEFAULTS = {
   customPkKw: 4.4,
   energizedHours: 8760,
   loadLossHours: 1200,
+  electricityPrice: 0.65,
 };
 
 const COPY = {
   zh: {
+    electricityPrice: '电价',
+    electricityPriceHelp: '用于把年损耗电量折算成电费，一般取当地综合电价',
+    annualLossCost: '年损耗电费',
     title: '变压器负荷与容量选型',
     description:
       '按逆变器/负荷侧有功功率、功率因数、逆变器连续过载倍数与预留裕量估算变压器容量，支持无功补偿容量 Qc 测算与补偿前后容量对比，并结合 SCB13/SCB14/SCB18/S20 能效等级估算运行效率及年损耗电量。',
@@ -129,6 +133,9 @@ const COPY = {
     lightLoadMsg: '实际运行负载率低于 30%，变压器空载损耗占比偏高，经济运行区间通常建议在 40%～85%。',
   },
   en: {
+    electricityPrice: 'Electricity price',
+    electricityPriceHelp: 'Converts annual loss energy into cost, use the local blended tariff',
+    annualLossCost: 'Annual loss cost',
     title: 'Transformer Load & Sizing',
     description:
       'Estimates required transformer capacity from active power, power factor, inverter continuous overload and expansion margin (30–10000 kVA), with optional reactive power compensation Qc sizing and SCB13/SCB14/SCB18/S20 annual energy loss estimation.',
@@ -220,6 +227,7 @@ export default function TransformerSizing() {
     customPkKw,
     energizedHours,
     loadLossHours,
+    electricityPrice,
   } = state;
 
   const result = useMemo(() => {
@@ -281,6 +289,7 @@ export default function TransformerSizing() {
     const annualLoadLossKwh = pkKw * beta * beta * loadLossHours;
     const annualTotalLossKwh = annualNoLoadLossKwh + annualLoadLossKwh;
 
+    const annualLossCostCny = annualTotalLossKwh * electricityPrice;
     return {
       valid: true as const,
       designP,
@@ -303,6 +312,7 @@ export default function TransformerSizing() {
       annualNoLoadLossKwh,
       annualLoadLossKwh,
       annualTotalLossKwh,
+      annualLossCostCny,
     };
   }, [
     activePower,
@@ -318,6 +328,7 @@ export default function TransformerSizing() {
     customPkKw,
     energizedHours,
     loadLossHours,
+    electricityPrice,
   ]);
 
   const actualTone: 'good' | 'warn' | 'bad' = !result.valid
@@ -494,6 +505,15 @@ export default function TransformerSizing() {
                 min={0}
                 rangeHint={{ min: 600, max: 2500, message: copy.loadLossWarn }}
               />
+            <NumberField
+              label={copy.electricityPrice}
+              unit={locale === 'zh' ? '元/kWh' : 'CNY/kWh'}
+              help={copy.electricityPriceHelp}
+              value={electricityPrice}
+              onChange={(v) => setField('electricityPrice', v)}
+              step={0.01}
+              min={0}
+            />
             </div>
           </>
         }
@@ -564,6 +584,7 @@ export default function TransformerSizing() {
               <ResultRow label={copy.annualNoLoadLoss} value={Math.round(result.annualNoLoadLossKwh).toLocaleString()} unit={copy.kwhUnit} />
               <ResultRow label={copy.annualLoadLoss} value={Math.round(result.annualLoadLossKwh).toLocaleString()} unit={copy.kwhUnit} />
               <ResultRow label={copy.annualTotalLoss} value={Math.round(result.annualTotalLossKwh).toLocaleString()} unit={copy.kwhUnit} />
+              <ResultRow label={copy.annualLossCost} value={Math.round(result.annualLossCostCny).toLocaleString()} unit={locale === 'zh' ? '元/年' : 'CNY/yr'} tone="warn" />
               {result.exceedsMax ? <ResultMessage tone="bad">{copy.exceedsMsg}</ResultMessage> : null}
               {!result.exceedsMax && result.designLoadingRate > 90 ? <ResultMessage tone="warn">{copy.warnMsg}</ResultMessage> : null}
               {activePower > 0 && result.actualLoadingRate < 30 ? <ResultMessage tone="warn">{copy.lightLoadMsg}</ResultMessage> : null}

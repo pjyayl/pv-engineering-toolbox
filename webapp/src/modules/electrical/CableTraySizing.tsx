@@ -31,6 +31,9 @@ const CABLE_PRESETS: TrayCablePreset[] = [
 ];
 
 const DEFAULTS = {
+  supportSpanM: 1.5,
+  iCm4: 100,
+  eGpa: 206,
   cables: [{ diameter: 22, count: 12, weightKgM: 1.1 }] as CableRow[],
   trayHeight: 100,
   cableType: 'power' as 'power' | 'control',
@@ -42,6 +45,13 @@ const DEFAULTS = {
 
 const COPY = {
   zh: {
+    spanGroup: '支架跨距与挠度',
+    supportSpanM: '支架跨距 L',
+    iCm4: '桥架截面惯性矩 Ix',
+    iCm4Help: '按厂家桥架规格表取值（cm⁴），直段边高 100 mm 常用 60～150',
+    eGpa: '弹性模量 E',
+    deflection: '跨中挠度 δ',
+    deflCheck: '挠度判定（L/200）',
     title: '电缆桥架选型计算',
     description:
       '支持多规格动力/光伏/控制电缆混装截面积累加，按桥架高度与允许填充率推荐 100～1200 mm 标准宽度，并同步校核估算堆叠高度与单位长度电缆荷载（kg/m）。',
@@ -97,6 +107,13 @@ const COPY = {
     powerLimitWarn: '电力电缆按规范一般建议填充率不超过 40%，以保障散热载流量。',
   },
   en: {
+    spanGroup: 'Support span & deflection',
+    supportSpanM: 'Support span L',
+    iCm4: 'Tray section inertia Ix',
+    iCm4Help: 'From the manufacturer tray table (cm⁴); 100 mm side height usually 60–150',
+    eGpa: 'Elastic modulus E',
+    deflection: 'Mid-span deflection δ',
+    deflCheck: 'Deflection check (L/200)',
     title: 'Cable Tray Sizing',
     description:
       'Supports mixed multi-size power, PV and control cables in one tray: sums cable cross-sections and weights, recommends standard 100–1200 mm widths, and checks stack height plus uniform cable load (kg/m).',
@@ -157,7 +174,7 @@ export default function CableTraySizing() {
   const { locale } = useLocale();
   const copy = COPY[locale];
   const { state, setField, setState, reset } = useCalcState('cable-tray-sizing', DEFAULTS);
-  const { cables, trayHeight, cableType, fillRatio, extraLoadKgM, liveLoadKgM, maxTrayLoadKgM } = state;
+  const { cables, trayHeight, cableType, fillRatio, extraLoadKgM, liveLoadKgM, maxTrayLoadKgM, supportSpanM, iCm4, eGpa } = state;
 
   const updateRow = (idx: number, key: keyof CableRow, val: number) => {
     setState((prev) => ({
@@ -270,6 +287,13 @@ export default function CableTraySizing() {
     const heightOk = stackHeight <= trayHeight;
     const loadOk = totalWeightKgM <= maxTrayLoadKgM;
 
+    const spanMm = supportSpanM * 1000;
+    const deflectionMm =
+      iCm4 > 0 && eGpa > 0 && supportSpanM > 0
+        ? (5 * totalWeightKnM * Math.pow(spanMm, 4)) / (384 * eGpa * 1000 * iCm4 * 1e4)
+        : null;
+    const deflLimitMm = spanMm / 200;
+    const deflOk = deflectionMm === null ? null : deflectionMm <= deflLimitMm;
     return {
       valid: true as const,
       empty: false as const,
@@ -290,8 +314,11 @@ export default function CableTraySizing() {
       fillOk,
       heightOk,
       loadOk,
+      deflectionMm,
+      deflOk,
+      deflLimitMm,
     };
-  }, [cables, trayHeight, fillRatio, extraLoadKgM, liveLoadKgM, maxTrayLoadKgM]);
+  }, [cables, trayHeight, fillRatio, extraLoadKgM, liveLoadKgM, maxTrayLoadKgM, supportSpanM, iCm4, eGpa]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -440,6 +467,27 @@ export default function CableTraySizing() {
                 min={10}
                 rangeHint={{ min: 80, max: 250, message: copy.maxTrayLoadWarn }}
               />
+            <div className="calc-group-label">{copy.spanGroup}</div>
+            <div className="calc-row-3col">
+              <NumberField
+                label={copy.supportSpanM}
+                unit="m"
+                value={supportSpanM}
+                onChange={(v) => setField('supportSpanM', v)}
+                step={0.1}
+                min={0.2}
+              />
+              <NumberField
+                label={copy.iCm4}
+                unit="cm⁴"
+                help={copy.iCm4Help}
+                value={iCm4}
+                onChange={(v) => setField('iCm4', v)}
+                step={5}
+                min={1}
+              />
+              <NumberField label={copy.eGpa} unit="GPa" value={eGpa} onChange={(v) => setField('eGpa', v)} step={1} min={10} />
+            </div>
             </div>
           </>
         }
@@ -460,6 +508,21 @@ export default function CableTraySizing() {
             </>
           ) : (
             <>
+              {result.deflectionMm !== null ? (
+                <ResultRow
+                  label={copy.deflection}
+                  value={result.deflectionMm.toFixed(2)}
+                  unit="mm"
+                  tone={result.deflOk ? 'good' : 'bad'}
+                />
+              ) : null}
+              {result.deflOk !== null ? (
+                <ResultRow
+                  label={copy.deflCheck}
+                  value={result.deflOk ? (locale === 'zh' ? '满足' : 'Pass') : locale === 'zh' ? '不满足' : 'Fail'}
+                  tone={result.deflOk ? 'good' : 'bad'}
+                />
+              ) : null}
               <div className="calc-diagram-wrap">
                 <UtilizationBarGroup
                   title={copy.chartTitle}
