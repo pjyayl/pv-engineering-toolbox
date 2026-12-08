@@ -59,12 +59,16 @@ const DEFAULT_MEMBERS: BomMember[] = [
 const DEFAULTS = {
   members: DEFAULT_MEMBERS,
   lossMargin: 3,
+  galvPct: 4,
   pricePerKg: 4.0,
   plantCapacityKw: 50,
 };
 
 const COPY = {
   zh: {
+    galvPct: '镀锌层增重',
+    galvPctHelp: '热浸镀锌层重量约占型钢净重的 3%～5%，按镀层标准取值',
+    galvWeight: '含镀锌总重',
     title: '支架型钢 BOM 用量与重量/造价估算',
     description:
       '支持多构件型钢 BOM 清单（立柱、主梁、檩条、斜撑等可自由增删行），按各型钢单位理论重量（kg/m）、单根长度与数量汇总净重、含下料镀锌余量总用钢量、分项造价及单千瓦用钢指标。',
@@ -109,6 +113,9 @@ const COPY = {
     invalidInput: '请检查各构件行与全局参数：单位重量 > 0、单根长度 ≥ 0、根数 ≥ 0，损耗余量 [0, 50]%，单价 ≥ 0，装机容量 ≥ 0。',
   },
   en: {
+    galvPct: 'Galvanising weight',
+    galvPctHelp: 'Hot-dip zinc coating adds about 3%–5% to the net steel weight',
+    galvWeight: 'Total weight incl. galvanising',
     title: 'Steel Mount BOM Weight & Cost Estimate',
     description:
       'Multi-member structural steel BOM estimator (add/remove posts, main beams, purlins, braces): aggregates net weight, total weight with cutting/galvanizing allowance, procurement cost, and kg/kWp intensity.',
@@ -159,7 +166,7 @@ export default function SteelWeightEstimate() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, setState, reset } = useCalcState('steel-weight', DEFAULTS);
-  const { lossMargin, pricePerKg, plantCapacityKw } = state;
+  const { lossMargin, pricePerKg, plantCapacityKw, galvPct } = state;
   const members: BomMember[] = Array.isArray(state.members) && state.members.length > 0 ? state.members : DEFAULT_MEMBERS;
 
   const updateMember = (idx: number, patch: Partial<BomMember>) => {
@@ -245,14 +252,15 @@ export default function SteelWeightEstimate() {
 
     const totalLength = validRows.reduce((s, r) => s + r.rowLength, 0);
     const netWeight = validRows.reduce((s, r) => s + r.rowNetKg, 0);
-    const totalWeight = validRows.reduce((s, r) => s + r.rowTotalKg, 0);
+    const galvFactor = 1 + galvPct / 100;
+    const totalWeight = validRows.reduce((s, r) => s + r.rowTotalKg, 0) * galvFactor;
     const totalWeightTons = totalWeight / 1000;
     const totalCost = totalWeight * pricePerKg;
     const kgPerKw = plantCapacityKw > 0 ? totalWeight / plantCapacityKw : null;
     const costPerW = plantCapacityKw > 0 ? totalCost / (plantCapacityKw * 1000) : null;
 
-    return { validRows, totalLength, netWeight, totalWeight, totalWeightTons, totalCost, kgPerKw, costPerW };
-  }, [members, lossMargin, pricePerKg, plantCapacityKw, locale]);
+    return { validRows, totalLength, netWeight, totalWeight, totalWeightTons, totalCost, kgPerKw, costPerW, galvWeight: totalWeight - totalWeight / galvFactor };
+  }, [members, lossMargin, pricePerKg, plantCapacityKw, locale, galvPct]);
 
   const formatSectionOption = (k: string) => {
     const label = locale === 'en' ? (SECTION_LABELS_EN[k] ?? k) : k;
@@ -394,6 +402,16 @@ export default function SteelWeightEstimate() {
               onPull={(v) => setField('plantCapacityKw', Number(v.toFixed(1)))}
               formatValue={(v) => `${v.toFixed(1)} kWp`}
             />
+            <NumberField
+              label={copy.galvPct}
+              unit="%"
+              help={copy.galvPctHelp}
+              value={galvPct}
+              onChange={(v) => setField('galvPct', v)}
+              step={0.5}
+              min={0}
+              max={15}
+            />
           </>
         }
         results={
@@ -402,6 +420,7 @@ export default function SteelWeightEstimate() {
               <ResultRow label={copy.totalLength} value={result.totalLength.toFixed(1)} unit="m" />
               <ResultRow label={copy.netWeight} value={result.netWeight.toFixed(1)} unit="kg" />
               <ResultRow label={copy.totalWeight} value={result.totalWeight.toFixed(1)} unit="kg" tone="good" />
+              <ResultRow label={copy.galvWeight} value={result.galvWeight.toFixed(1)} unit="kg" />
               <ResultRow label={copy.totalWeightTon} value={result.totalWeightTons.toFixed(3)} unit={copy.tonUnit} />
               <ResultRow
                 label={copy.totalCost}

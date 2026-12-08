@@ -35,6 +35,7 @@ const DEFAULTS = {
   heightZ: 10,
   muZ: 1.0,
   muS: 1.3,
+  cpi: -0.2,
   betaZ: 1.0,
   structType: 'envelope' as 'envelope' | 'main',
   betaGz: 1.7,
@@ -46,6 +47,10 @@ const DEFAULTS = {
 
 const COPY = {
   zh: {
+    cpi: '内压系数 Cpi',
+    cpiHelp: '封闭建筑屋面取 −0.2～0（负值为风吸叠加），开敞/自由站立取 0',
+    muSNet: '净体型系数（μs + Cpi）',
+    wkNet: '净风压（含内压）',
     title: '风荷载计算',
     description:
       '按《建筑结构荷载规范》GB 50009 估算光伏支架与组件承受的风荷载标准值与设计值（wk = βz·μz·μs·w0），支持地貌类别 A/B/C/D 与高度 z 自动计算 μz，并与组件机械荷载等级校核。',
@@ -97,6 +102,10 @@ const COPY = {
     windLabel: 'wind',
   },
   en: {
+    cpi: 'Internal pressure coefficient Cpi',
+    cpiHelp: 'Enclosed roofs −0.2 to 0 (negative adds suction); open structures use 0',
+    muSNet: 'Net shape coefficient (μs + Cpi)',
+    wkNet: 'Net wind pressure incl. internal',
     title: 'Wind Load Calculation',
     description:
       'Estimates characteristic and ultimate design wind loads on a PV structure (wk = βz·μz·μs·w0) per GB 50009, with auto μz from terrain category A/B/C/D and height z, plus module rating verification.',
@@ -155,7 +164,7 @@ export default function WindLoad() {
   const copy = COPY[locale];
   const { values, setValue } = useSharedValues();
   const { state, setField, reset } = useCalcState('wind-load', DEFAULTS);
-  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, betaZ, structType, betaGz, loadDir, gammaQStr, panelArea, ratedWindPa } = state;
+  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, betaZ, structType, betaGz, loadDir, gammaQStr, panelArea, ratedWindPa, cpi } = state;
 
   // 组件/压块/檩条属围护结构，按 GB 50009 8.1.1-2 用阵风系数 βgz；支架主体结构用风振系数 βz
   const betaEff = structType === 'envelope' ? betaGz : betaZ;
@@ -183,6 +192,8 @@ export default function WindLoad() {
     if (!isValid) return null;
     const w0 = (windSpeed * windSpeed) / 1600;
     const wk = betaEff * effectiveMuZ * muS * w0;
+    const muSNet = muS + cpi;
+    const wkNet = betaEff * effectiveMuZ * muSNet * w0;
     const wkPa = wk * 1000;
     const wDesign = gammaQ * wk;
     const wDesignPa = wDesign * 1000;
@@ -191,8 +202,8 @@ export default function WindLoad() {
     const forceKgf = (force * 1000) / 9.8;
     const pass = wDesignPa <= ratedWindPa;
     const marginPct = ((ratedWindPa - wDesignPa) / ratedWindPa) * 100;
-    return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct };
-  }, [isValid, windSpeed, effectiveMuZ, muS, betaZ, betaEff, gammaQ, panelArea, ratedWindPa]);
+    return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct, muSNet, wkNet };
+  }, [isValid, windSpeed, effectiveMuZ, muS, betaZ, betaEff, gammaQ, panelArea, ratedWindPa, cpi]);
 
   useEffect(() => {
     setValue('designWindKpa', result && Number.isFinite(result.wk) ? result.wk : null);
@@ -307,6 +318,16 @@ export default function WindLoad() {
                     : '体型系数通常在 1.0～2.2 之间，超出该范围请核实取值',
               }}
             />
+            <NumberField
+              label={copy.cpi}
+              help={copy.cpiHelp}
+              value={cpi}
+              onChange={(v) => setField('cpi', v)}
+              step={0.05}
+              min={-1}
+              max={1}
+              rangeHint={{ min: -0.5, max: 0.2, message: copy.cpiHelp }}
+            />
             <SelectField
               label={locale === 'en' ? 'Structure type (GB 50009 8.1.1)' : '结构类型（GB 50009 8.1.1）'}
               value={structType}
@@ -409,6 +430,8 @@ export default function WindLoad() {
             <>
               {muZMode === 'auto' ? <ResultRow label={copy.muZComputed} value={result.effectiveMuZ.toFixed(3)} /> : null}
               <ResultRow label={copy.w0} value={result.w0.toFixed(4)} unit="kN/m²" />
+              <ResultRow label={copy.muSNet} value={result.muSNet.toFixed(2)} />
+              <ResultRow label={copy.wkNet} value={Math.abs(result.wkNet).toFixed(4)} unit="kN/m²" tone={result.wkNet < 0 ? 'warn' : 'default'} />
               <ResultRow label={`${copy.wk} (${dirTag})`} value={result.wk.toFixed(4)} unit="kN/m²" tone="good" />
               <ResultRow label={copy.wkPa} value={result.wkPa.toFixed(0)} unit="Pa" />
               <ResultRow label={copy.wDesign} value={`${result.wDesign.toFixed(4)} (${result.wDesignPa.toFixed(0)} Pa)`} unit="kN/m²" />

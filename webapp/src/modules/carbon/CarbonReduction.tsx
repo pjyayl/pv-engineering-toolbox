@@ -25,10 +25,19 @@ const DEFAULTS = {
   lifetimeYears: 25,
   annualDegPct: 0.45,
   carbonPriceCny: 90,
+  greenCertPrice: 15,
+  greenCertRatio: 100,
 };
 
 const COPY = {
   zh: {
+    greenCertGroup: '绿证 / CCER 收益',
+    greenCertPrice: '绿证单价',
+    greenCertPriceHelp: '1 张绿证 = 1000 kWh；按当地绿证市场价填，无绿证收益填 0',
+    greenCertRatio: '可核发绿证比例',
+    greenCertRatioHelp: '自发自用且未参与绿电交易的部分一般可核发 100%',
+    certCount: '年核发绿证数量',
+    annualCertCny: '年绿证收益',
     title: '碳减排与环境效益计算',
     description:
       '按年发电量与电网排放因子、标准煤折算系数及碳交易单价，估算光伏电站年及全寿命周期内的 CO₂ 减排量、碳资产价值、节约标准煤量、SO₂/NOₓ/烟尘协同减排与等效植树量。',
@@ -74,6 +83,13 @@ const COPY = {
     invalidInput: '请输入有效非负数值：年发电量 ≥ 0，排放因子 ≥ 0，标准煤系数 ≥ 0，碳价 ≥ 0，运行年限 1～40 年。',
   },
   en: {
+    greenCertGroup: 'Green certificates / CCER',
+    greenCertPrice: 'Certificate price',
+    greenCertPriceHelp: '1 certificate = 1000 kWh; use the local market price, 0 if not applicable',
+    greenCertRatio: 'Certifiable share',
+    greenCertRatioHelp: 'Typically 100% for self-consumed energy not sold under a green power contract',
+    certCount: 'Certificates per year',
+    annualCertCny: 'Annual certificate revenue',
     title: 'Carbon & Environmental Benefits',
     description:
       'Estimates annual and lifetime CO₂ emission reductions, carbon credit value, standard-coal savings, SO₂/NOₓ/particulate co-benefits, equivalent trees planted, and households powered.',
@@ -125,7 +141,7 @@ export default function CarbonReduction() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, reset } = useCalcState('carbon-reduction', DEFAULTS);
-  const { energy, emissionFactor, coalFactor, lifetimeYears, annualDegPct, carbonPriceCny } = state;
+  const { energy, emissionFactor, coalFactor, lifetimeYears, annualDegPct, carbonPriceCny, greenCertPrice, greenCertRatio } = state;
 
   const result = useMemo(() => {
     const valid =
@@ -160,6 +176,8 @@ export default function CarbonReduction() {
     const noxKg = (energy * 0.15) / 1000;
     const dustKg = (energy * 0.03) / 1000;
     const eqTrees = (energy * emissionFactor) / 18.3;
+    const certCount = (energy / 1000) * (greenCertRatio / 100);
+    const annualCertCny = certCount * greenCertPrice;
     const eqHouseholds = energy / 3600;
     return {
       years,
@@ -174,8 +192,10 @@ export default function CarbonReduction() {
       dustKg,
       eqTrees,
       eqHouseholds,
+      certCount,
+      annualCertCny,
     };
-  }, [energy, emissionFactor, coalFactor, lifetimeYears, annualDegPct, carbonPriceCny]);
+  }, [energy, emissionFactor, coalFactor, lifetimeYears, annualDegPct, carbonPriceCny, greenCertPrice, greenCertRatio]);
 
   const formatLifetimeCarbonVal = (cny: number) =>
     locale === 'zh' ? (cny / 10000).toFixed(2) : (cny / 1000).toFixed(1);
@@ -304,11 +324,43 @@ export default function CarbonReduction() {
                 rangeHint={{ min: 30, max: 150, message: copy.carbonPriceWarn }}
               />
             </div>
+            <div className="calc-row-2col">
+              <NumberField
+                label={copy.greenCertPrice}
+                unit="元/张"
+                help={copy.greenCertPriceHelp}
+                value={greenCertPrice}
+                onChange={(v) => setField('greenCertPrice', v)}
+                step={1}
+                min={0}
+              />
+              <NumberField
+                label={copy.greenCertRatio}
+                unit="%"
+                help={copy.greenCertRatioHelp}
+                value={greenCertRatio}
+                onChange={(v) => setField('greenCertRatio', v)}
+                step={5}
+                min={0}
+                max={100}
+              />
+            </div>
           </>
         }
         results={
           result ? (
             <>
+              <ResultRow
+                label={copy.certCount}
+                value={result.certCount.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                unit={locale === 'zh' ? '张' : 'certs'}
+              />
+              <ResultRow
+                label={copy.annualCertCny}
+                value={result.annualCertCny.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                unit={locale === 'zh' ? '元/年' : 'CNY/yr'}
+                tone="good"
+              />
               <ResultRow
                 label={copy.co2Ton}
                 value={result.co2Ton.toLocaleString(undefined, { maximumFractionDigits: 1 })}

@@ -24,10 +24,14 @@ const DEFAULTS = {
   inverterPowerKw: 300,
   transformerKva: 3150,
   aspectRatio: 1.5,
+  usableLandRate: 85,
 };
 
 const COPY = {
   zh: {
+    usableLandRate: '场地 / 屋面可用率',
+    usableLandRateHelp: '扣除障碍物、天窗、消防通道、不可利用边角后的有效面积占比，屋顶项目常 70%～90%',
+    netSiteArea: '有效场地面积',
     title: '场地布置容量估算',
     description:
       '按可用场地面积、地面覆盖率（GCR）、单组件面积与容配比，估算可布置组件数、直流装机容量、逆变器与箱变配置台数、场区围栏估算周长及折合用地指标（亩/MWp）。',
@@ -67,6 +71,9 @@ const COPY = {
     invalidInput: '请输入有效正数：场地面积 > 0、单组件面积 > 0、GCR 在 (0, 1]、组件功率 > 0、容配比 > 0、逆变器/箱变/长宽比 > 0。',
   },
   en: {
+    usableLandRate: 'Usable site / roof ratio',
+    usableLandRateHelp: 'Share of area left after obstacles, skylights, fire access and unusable corners — typically 70%–90% for roofs',
+    netSiteArea: 'Net usable area',
     title: 'Site Layout Capacity Estimate',
     description:
       'Estimates deployable module count, DC capacity, inverter & box-transformer unit counts, estimated site perimeter, and land-use intensity (mu/MWp & m²/kWp) from site area and GCR.',
@@ -112,7 +119,7 @@ export default function LayoutEstimate() {
   const copy = COPY[locale];
   const { values, setValue } = useSharedValues();
   const { state, setField, reset } = useCalcState('layout-estimate', DEFAULTS);
-  const { siteArea, moduleArea, gcr, modulePower, dcAcRatio, inverterPowerKw, transformerKva, aspectRatio } = state;
+  const { siteArea, moduleArea, gcr, modulePower, dcAcRatio, inverterPowerKw, transformerKva, aspectRatio, usableLandRate } = state;
 
   const result = useMemo(() => {
     const valid =
@@ -138,7 +145,8 @@ export default function LayoutEstimate() {
 
     const siteHa = siteArea / 10000;
     const siteMu = siteArea / 666.6667;
-    const usableModuleArea = siteArea * gcr;
+    const netSiteArea = siteArea * (usableLandRate / 100);
+    const usableModuleArea = netSiteArea * gcr;
     const moduleCount = Math.floor(usableModuleArea / moduleArea);
     const capacityKw = (moduleCount * modulePower) / 1000;
     const capacityMw = capacityKw / 1000;
@@ -155,6 +163,7 @@ export default function LayoutEstimate() {
     const m2PerKw = capacityKw > 0 ? siteArea / capacityKw : 0;
     return {
       siteHa,
+      netSiteArea,
       siteMu,
       usableModuleArea,
       moduleCount,
@@ -170,7 +179,7 @@ export default function LayoutEstimate() {
       muPerMw,
       m2PerKw,
     };
-  }, [siteArea, moduleArea, gcr, modulePower, dcAcRatio, inverterPowerKw, transformerKva, aspectRatio]);
+  }, [siteArea, moduleArea, gcr, modulePower, dcAcRatio, inverterPowerKw, transformerKva, aspectRatio, usableLandRate]);
 
   // 把算出的装机容量同步写入跨计算器共享值，供"年发电量估算"一键取用
   useEffect(() => {
@@ -209,6 +218,16 @@ export default function LayoutEstimate() {
               ))}
             </div>
             <NumberField label={copy.siteArea} unit="m²" value={siteArea} onChange={(v) => setField('siteArea', v)} step={100} min={1} />
+            <NumberField
+              label={copy.usableLandRate}
+              unit="%"
+              help={copy.usableLandRateHelp}
+              value={usableLandRate}
+              onChange={(v) => setField('usableLandRate', v)}
+              step={5}
+              min={40}
+              max={100}
+            />
             <NumberField label={copy.moduleArea} unit="m²" value={moduleArea} onChange={(v) => setField('moduleArea', v)} step={0.01} min={0.1} />
             <PullValueButton
               label={copy.pullAreaLabel}
@@ -301,6 +320,7 @@ export default function LayoutEstimate() {
         results={
           result ? (
             <>
+              <ResultRow label={copy.netSiteArea} value={result.netSiteArea.toFixed(0)} unit="m²" />
               <ResultRow
                 label={copy.siteAreaConverted}
                 value={`${result.siteHa.toFixed(2)} ha / ${result.siteMu.toFixed(1)}`}

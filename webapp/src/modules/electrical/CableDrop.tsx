@@ -111,11 +111,23 @@ const DEFAULTS = {
   parallelRuns: 1,
   targetDropPct: '2',
   fullLoadHours: 1200,
+  ikKa: 0,
+  tSec: 0.1,
+  thermalK: 143,
   activePreset: '',
 };
 
 const COPY = {
   zh: {
+    thermalGroup: '短路热稳定（可选）',
+    ikKa: '预期短路电流 Ik',
+    tSec: '保护动作时间 t',
+    thermalK: '热稳定系数 k',
+    thermalKHelp: 'PVC 铜 115 / 铝 76；XLPE 铜 143 / 铝 94；裸导体铜 176 / 铝 116',
+    sMinThermal: '最小热稳定截面',
+    thermalOk: '热稳定判定',
+    thermalPass: '满足',
+    thermalFail: '截面不足',
     title: '电缆压降与载流量校核',
     description:
       '估算直流二线制、单相交流或三相交流线路的电压降百分比、线损功率、年损耗电量与目标压降下的最大允许敷设长度 L_max，支持并列拼数与载流量环境修正系数校核（交流按纯电阻简化）。',
@@ -178,6 +190,15 @@ const COPY = {
     parallelMsg: '按目标压降所需的单根截面已超过 400 mm²，建议增加“每相/极并联根数”或提高系统电压等级。',
   },
   en: {
+    thermalGroup: 'Short-circuit thermal (optional)',
+    ikKa: 'Prospective fault current Ik',
+    tSec: 'Clearing time t',
+    thermalK: 'Thermal constant k',
+    thermalKHelp: 'PVC Cu 115 / Al 76; XLPE Cu 143 / Al 94; bare Cu 176 / Al 116',
+    sMinThermal: 'Minimum thermal section',
+    thermalOk: 'Thermal check',
+    thermalPass: 'Pass',
+    thermalFail: 'Section too small',
     title: 'Cable Voltage Drop & Ampacity Check',
     description:
       'Estimates voltage drop %, power loss, annual energy loss and max allowable cable length L_max for DC two-wire, 1-phase AC or 3-phase AC circuits, with parallel run count and ampacity derating factor.',
@@ -260,6 +281,9 @@ export default function CableDrop() {
     parallelRuns,
     targetDropPct,
     fullLoadHours,
+    ikKa,
+    tSec,
+    thermalK,
     activePreset,
   } = state;
 
@@ -331,6 +355,8 @@ export default function CableDrop() {
       minSectionPerRun === 0 ? STANDARD_SECTIONS[0] : (STANDARD_SECTIONS.find((s) => s >= minSectionPerRun) ?? null);
     const maxLengthM = current > 0 ? (allowedDU * effectiveSection) / (dropFactor * current * rho) : null;
     const ampacityOk = current <= effectiveAmpacity;
+    const sMinThermal = ikKa > 0 ? (ikKa * 1000 * Math.sqrt(tSec)) / thermalK : null;
+    const thermalOk = sMinThermal === null ? null : effectiveSection >= sMinThermal;
 
     const idx = STANDARD_SECTIONS.findIndex((s) => s >= section);
     const center = idx >= 0 ? idx : STANDARD_SECTIONS.length - 1;
@@ -359,8 +385,10 @@ export default function CableDrop() {
       ampacityOk,
       targetPct,
       candidates,
+      sMinThermal,
+      thermalOk,
     };
-  }, [system, material, current, length, section, voltage, cosPhi, ampacityLimit, derateFactor, parallelRuns, targetDropPct, fullLoadHours]);
+  }, [system, material, current, length, section, voltage, cosPhi, ampacityLimit, derateFactor, parallelRuns, targetDropPct, fullLoadHours, ikKa, tSec, thermalK]);
 
   const dropTone: 'default' | 'good' | 'warn' | 'bad' = !result.valid
     ? 'default'
@@ -536,6 +564,33 @@ export default function CableDrop() {
               min={0}
               rangeHint={{ min: 600, max: 2400, message: copy.fullLoadHoursWarn }}
             />
+            <div className="calc-group-label">{copy.thermalGroup}</div>
+            <div className="calc-row-3col">
+              <NumberField
+                label={copy.ikKa}
+                unit="kA"
+                value={ikKa}
+                onChange={(v) => setField('ikKa', v)}
+                step={0.5}
+                min={0}
+              />
+              <NumberField
+                label={copy.tSec}
+                unit="s"
+                value={tSec}
+                onChange={(v) => setField('tSec', v)}
+                step={0.05}
+                min={0.005}
+              />
+              <NumberField
+                label={copy.thermalK}
+                help={copy.thermalKHelp}
+                value={thermalK}
+                onChange={(v) => setField('thermalK', v)}
+                step={1}
+                min={50}
+              />
+            </div>
           </>
         }
         results={
@@ -581,6 +636,16 @@ export default function CableDrop() {
                 unit={result.recommendedSection !== null ? 'mm²' : undefined}
                 tone={result.recommendedSection !== null ? 'good' : 'warn'}
               />
+              {result.sMinThermal !== null ? (
+                <ResultRow label={copy.sMinThermal} value={result.sMinThermal.toFixed(2)} unit="mm²" />
+              ) : null}
+              {result.thermalOk !== null ? (
+                <ResultRow
+                  label={copy.thermalOk}
+                  value={result.thermalOk ? copy.thermalPass : copy.thermalFail}
+                  tone={result.thermalOk ? 'good' : 'bad'}
+                />
+              ) : null}
               <ResultRow label={copy.effectiveAmpacity} value={result.effectiveAmpacity.toFixed(1)} unit="A" />
               <ResultRow
                 label={copy.ampacityOk}
