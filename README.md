@@ -66,4 +66,12 @@ powershell -ExecutionPolicy Bypass -File build-exe.ps1
 
 ## 许可
 
-未声明开源许可。如需对外分发，请先与作者确认。
+MIT License，见 [LICENSE](LICENSE)。可自由使用、修改、分发与商用，保留版权声明即可。
+
+## 下载
+
+不想自己编译的话，直接到 [Releases](https://github.com/pjyayl/pv-engineering-toolbox/releases) 下载：
+
+- `pv-engineering-toolbox-win64.exe` —— Windows 桌面程序，双击即用（需系统自带 WebView2，Win10/11 默认已装）
+- `pv-engineering-toolbox.html` —— 单文件网页版，任何浏览器打开，可拷给同事离线用
+
