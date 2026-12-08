@@ -94,9 +94,9 @@ export const formulaSpecs: Record<string, FormulaSpec> = {
   },
   'optimal-tilt': {
     equations: [
-      'β_annual ≈ a(|φ|),   β_az = β_opt · cos(γ)',
-      'β_winter ≈ |φ| + 15°,   β_summer ≈ max(0, |φ| − 15°)',
-      'h_noon = 90° − |φ| + δ,   RelCapture = cos(θ_noon(β_act, γ))',
+      'β_annual ≈ β_base(|φ|),   β_az = β_opt · cos(γ)',
+      'β_winter ≈ β_base(|φ|) + 15°,   β_summer ≈ max(0, β_base(|φ|) − 15°)   （β_base 按纬度分段经验式）',
+      'h_noon = 90° − |φ| + δ   （冬至 δ = −23.45°；夏季取 90° − |φ − 23.45°|，低纬度不会超过 90°）',
     ],
     variables: {
       zh: [

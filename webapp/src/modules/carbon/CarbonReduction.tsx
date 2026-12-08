@@ -23,6 +23,7 @@ const DEFAULTS = {
   emissionFactor: 0.581,
   coalFactor: 0.1229,
   lifetimeYears: 25,
+  annualDegPct: 0.45,
   carbonPriceCny: 90,
 };
 
@@ -124,7 +125,7 @@ export default function CarbonReduction() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, reset } = useCalcState('carbon-reduction', DEFAULTS);
-  const { energy, emissionFactor, coalFactor, lifetimeYears, carbonPriceCny } = state;
+  const { energy, emissionFactor, coalFactor, lifetimeYears, annualDegPct, carbonPriceCny } = state;
 
   const result = useMemo(() => {
     const valid =
@@ -137,15 +138,22 @@ export default function CarbonReduction() {
       Number.isFinite(lifetimeYears) &&
       lifetimeYears >= 1 &&
       lifetimeYears <= 40 &&
+      Number.isFinite(annualDegPct) &&
+      annualDegPct >= 0 &&
+      annualDegPct < 20 &&
       Number.isFinite(carbonPriceCny) &&
       carbonPriceCny >= 0;
     if (!valid) return null;
 
     const years = Math.round(lifetimeYears);
+    const da = annualDegPct / 100;
+    // 年发电量 E 为「第 1 年实际值」（已含首年衰减），全寿命累计按年衰减率逐年递减求和，
+    // 与「年发电量估算」的累计口径保持一致（等比数列求和，而非简单 × 年限）。
+    const lifetimeEnergyKwh = da > 1e-9 ? (energy * (1 - Math.pow(1 - da, years))) / da : energy * years;
     const co2Ton = (energy * emissionFactor) / 1000;
     const coalTon = (energy * coalFactor) / 1000;
-    const lifetimeCo2Ton = co2Ton * years;
-    const lifetimeCoalTon = coalTon * years;
+    const lifetimeCo2Ton = (lifetimeEnergyKwh * emissionFactor) / 1000;
+    const lifetimeCoalTon = (lifetimeEnergyKwh * coalFactor) / 1000;
     const annualCarbonCny = co2Ton * carbonPriceCny;
     const lifetimeCarbonCny = lifetimeCo2Ton * carbonPriceCny;
     const so2Kg = (energy * 0.16) / 1000;
@@ -167,7 +175,7 @@ export default function CarbonReduction() {
       eqTrees,
       eqHouseholds,
     };
-  }, [energy, emissionFactor, coalFactor, lifetimeYears, carbonPriceCny]);
+  }, [energy, emissionFactor, coalFactor, lifetimeYears, annualDegPct, carbonPriceCny]);
 
   const formatLifetimeCarbonVal = (cny: number) =>
     locale === 'zh' ? (cny / 10000).toFixed(2) : (cny / 1000).toFixed(1);
@@ -270,6 +278,21 @@ export default function CarbonReduction() {
                 min={1}
                 max={40}
                 rangeHint={{ min: 10, max: 35, message: copy.lifetimeWarn }}
+              />
+              <NumberField
+                label={locale === 'en' ? 'Annual degradation rate d_a' : '年衰减率 d_a'}
+                unit="%/年"
+                value={annualDegPct}
+                onChange={(v) => setField('annualDegPct', v)}
+                step={0.05}
+                min={0}
+                max={1.5}
+                help={
+                  locale === 'en'
+                    ? 'Lifetime CO₂ = E₁ × Σ(1−d_a)^(y−1); keep it identical to the generation module so the two累计 agree'
+                    : '累计减排按 E₁ × Σ(1−d_a)^(y−1) 求和；请与「年发电量估算」的年衰减率保持一致，两处累计才对得上'
+                }
+                rangeHint={{ min: 0.3, max: 0.8, message: locale === 'en' ? 'Annual degradation is typically 0.3–0.8 %/yr' : '晶硅组件年衰减率通常 0.3～0.8 %/年' }}
               />
               <NumberField
                 label={copy.carbonPrice}

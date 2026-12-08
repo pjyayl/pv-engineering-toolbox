@@ -54,7 +54,7 @@ const COPY = {
     snowDepthCm: '等效积雪厚度估算（按 150 kg/m³）',
     force: '单组件雪荷载合力标准值 Fk',
     forceDesign: '单组件雪荷载合力设计值 Fd',
-    moduleCheck: '组件正面雪载校核（sd vs 额定值）',
+    moduleCheck: '组件正面雪载校核（sn = sd·cos²β vs 额定值）',
     margin: '安全余量',
     kpiSk: '雪载标准值 sk',
     kpiSd: '雪载设计值 sd',
@@ -94,7 +94,7 @@ const COPY = {
     snowDepthCm: 'Est. equivalent snow depth (at 150 kg/m³)',
     force: 'Characteristic snow force per module Fk',
     forceDesign: 'Ultimate design snow force per module Fd',
-    moduleCheck: 'Module front snow-rating check (sd vs rated)',
+    moduleCheck: 'Module front snow-rating check (sn = sd·cos²β vs rated)',
     margin: 'Safety margin',
     kpiSk: 'Char. Snow sk',
     kpiSd: 'Design Snow sd',
@@ -143,14 +143,20 @@ export default function SnowLoad() {
     const skPa = sk * 1000;
     const sDesign = gammaQ * sk;
     const sDesignPa = sDesign * 1000;
+    // 组件法向等效雪压：GB 50009 雪压按水平投影面给出，而 IEC 61215 机械荷载等级
+    // 是垂直于组件表面的均布压力，换算系数为 cos²β（雪重竖向 → 乘以 cosβ 得法向分量，
+    // 再除以组件面积 A 得压强，合计 cos²β）。
+    const cosBeta = Math.cos((beta * Math.PI) / 180);
+    const sNormal = sDesign * cosBeta * cosBeta;
+    const sNormalPa = sNormal * 1000;
     // 参考积雪密度 150 kg/m³ (≈ 1.47 kN/m³): 厚度(cm) = sk(kN/m²) / 1.47 * 100
     const snowDepthCm = (sk / 1.47) * 100;
     const force = sk * panelArea;
     const forceDesign = sDesign * panelArea;
     const forceKgf = (force * 1000) / 9.8;
-    const pass = sDesignPa <= ratedSnowPa;
-    const marginPct = ((ratedSnowPa - sDesignPa) / ratedSnowPa) * 100;
-    return { muR, sk, skPa, sDesign, sDesignPa, snowDepthCm, force, forceDesign, forceKgf, pass, marginPct };
+    const pass = sNormalPa <= ratedSnowPa;
+    const marginPct = ((ratedSnowPa - sNormalPa) / ratedSnowPa) * 100;
+    return { muR, sk, skPa, sDesign, sDesignPa, sNormal, sNormalPa, snowDepthCm, force, forceDesign, forceKgf, pass, marginPct };
   }, [isValid, s0, beta, snowMode, customMuR, gammaQ, panelArea, ratedSnowPa]);
 
   const kpis: CalcKpiItem[] = [
@@ -272,6 +278,12 @@ export default function SnowLoad() {
               <ResultRow label={copy.sk} value={result.sk.toFixed(4)} unit="kN/m²" tone="good" />
               <ResultRow label={copy.skPa} value={result.skPa.toFixed(0)} unit="Pa" />
               <ResultRow label={copy.sDesign} value={`${result.sDesign.toFixed(4)} (${result.sDesignPa.toFixed(0)} Pa)`} unit="kN/m²" />
+              <ResultRow
+                label={locale === 'en' ? 'Normal snow pressure sn = sd·cos²β' : '组件法向等效雪压 sn = sd·cos²β'}
+                value={`${result.sNormal.toFixed(4)} (${result.sNormalPa.toFixed(0)} Pa)`}
+                unit="kN/m²"
+                tone="good"
+              />
               <ResultRow label={copy.snowDepthCm} value={result.snowDepthCm.toFixed(1)} unit="cm" />
               <ResultRow label={copy.force} value={`${result.force.toFixed(3)} (${result.forceKgf.toFixed(1)} kgf)`} unit="kN" />
               <ResultRow label={copy.forceDesign} value={result.forceDesign.toFixed(3)} unit="kN" />

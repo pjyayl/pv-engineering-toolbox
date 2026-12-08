@@ -5,9 +5,34 @@ import UtilizationBarGroup from '../../components/visuals/UtilizationBarGroup';
 import { useLocale } from '../../i18n/LocaleContext';
 import { useCalcState } from '../../hooks/useCalcState';
 
+// 利用系数 η 随垂直接地极数量增加而下降（GB/T 50065 / DL/T 621 经验值，
+// 间距 ≥ 2L 时：单根 1.0，2 根 0.85，4 根约 0.72，10 根约 0.56，20 根约 0.48）
+const ETA_BY_COUNT: Array<[number, number]> = [
+  [1, 1.0],
+  [2, 0.85],
+  [3, 0.78],
+  [4, 0.72],
+  [5, 0.68],
+  [6, 0.65],
+  [8, 0.6],
+  [10, 0.56],
+  [12, 0.52],
+  [16, 0.5],
+  [20, 0.48],
+];
+
+function etaByCount(n: number): number {
+  let eta = 0.45;
+  for (const [k, v] of ETA_BY_COUNT) {
+    if (n >= k) eta = v;
+  }
+  return eta;
+}
+
 const DEFAULTS = {
   topology: 'vertical' as 'vertical' | 'composite',
   rho: 100,
+  seasonPsi: 1.3,
   rodLength: 2.5,
   rodDiameter: 50,
   rodCount: 4,
@@ -147,6 +172,7 @@ export default function GroundingResistance() {
     rodDiameter,
     rodCount,
     utilization,
+    seasonPsi,
     gridArea,
     gridStripLength,
     compositeEta,
@@ -182,6 +208,8 @@ export default function GroundingResistance() {
       rodCount >= 1 &&
       utilization > 0 &&
       utilization <= 1 &&
+      Number.isFinite(seasonPsi) &&
+      seasonPsi > 0 &&
       target > 0 &&
       (8 * rodLength) / dMeters > Math.E;
 
@@ -189,16 +217,23 @@ export default function GroundingResistance() {
       return { valid: false as const };
     }
 
-    const single = (rho / (2 * Math.PI * rodLength)) * (Math.log((8 * rodLength) / dMeters) - 1);
-    const verticalTotal = single / (rodCount * utilization);
+    // 季节系数修正：设计用 ρ_design = ψ·ρ（GB/T 50065 / DL/T 621 要求按最不利季节取值）
+    const rhoDesign = rho * seasonPsi;
+    const single = (rhoDesign / (2 * Math.PI * rodLength)) * (Math.log((8 * rodLength) / dMeters) - 1);
+    // 利用系数随极数增加而下降，取"输入值"与"分档值"的较小者，避免高估并联效果
+    const etaEff = Math.min(utilization, etaByCount(rodCount));
+    const verticalTotal = single / (rodCount * etaEff);
 
     let horizontalR: number | null = null;
     let total = verticalTotal;
-    let requiredRods = Math.max(1, Math.ceil(single / (target * utilization)));
+    let requiredRods = 1;
+    while (requiredRods < 400 && single / (requiredRods * etaByCount(requiredRods)) > target) {
+      requiredRods += 1;
+    }
 
     if (topology === 'composite') {
       const rEq = Math.sqrt(gridArea / Math.PI);
-      horizontalR = rho / (4 * rEq) + rho / gridStripLength;
+      horizontalR = rhoDesign / (4 * rEq) + rhoDesign / gridStripLength;
       total = (horizontalR * verticalTotal) / ((horizontalR + verticalTotal) * compositeEta);
 
       if (horizontalR / compositeEta <= target) {
@@ -206,13 +241,13 @@ export default function GroundingResistance() {
       } else {
         const denom = horizontalR - target * compositeEta;
         const rvReq = denom > 0 ? (target * compositeEta * horizontalR) / denom : 0;
-        requiredRods = rvReq > 0 ? Math.max(1, Math.ceil(single / (rvReq * utilization))) : 9999;
+        requiredRods = rvReq > 0 ? Math.max(1, Math.ceil(single / (rvReq * etaEff))) : 9999;
       }
     }
 
     const pass = total <= target;
     const diffPct = ((target - total) / target) * 100;
-    const estMeshSide = (0.443 * rho) / target;
+    const estMeshSide = (0.443 * rhoDesign) / target;
     const verticalSteelM = rodCount * rodLength;
     const horizontalSteelM = topology === 'composite' ? gridStripLength : 0;
     const totalMaterialM = verticalSteelM + horizontalSteelM;
@@ -220,6 +255,8 @@ export default function GroundingResistance() {
     return {
       valid: true as const,
       single,
+      rhoDesign,
+      etaEff,
       verticalTotal,
       horizontalR,
       total,
@@ -232,7 +269,7 @@ export default function GroundingResistance() {
       horizontalSteelM,
       totalMaterialM,
     };
-  }, [topology, rho, rodLength, rodDiameter, rodCount, utilization, gridArea, gridStripLength, compositeEta, targetMode, customTarget]);
+  }, [topology, rho, seasonPsi, rodLength, rodDiameter, rodCount, utilization, gridArea, gridStripLength, compositeEta, targetMode, customTarget]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -274,6 +311,20 @@ export default function GroundingResistance() {
               step={5}
               min={1}
               rangeHint={{ min: 10, max: 1000, message: copy.rhoWarn }}
+            />
+            <NumberField
+              label={locale === 'en' ? 'Soil resistivity season factor ψ' : '土壤电阻率季节系数 ψ'}
+              value={seasonPsi}
+              onChange={(v) => setField('seasonPsi', v)}
+              step={0.05}
+              min={1}
+              max={3}
+              help={
+                locale === 'en'
+                  ? 'ρ_design = ψ·ρ. Vertical rods 1.0–1.4; horizontal strips may reach 3.0 in dry/frozen seasons'
+                  : '设计值 ρ_design = ψ·ρ；垂直接地体常取 1.0～1.4，水平接地体按当地气象可达 3.0'
+              }
+              rangeHint={{ min: 1, max: 2, message: locale === 'en' ? 'Season factor ψ is typically 1.0–2.0' : '季节系数通常取 1.0～2.0' }}
             />
             <div className="calc-row-2col">
               <NumberField
@@ -415,6 +466,15 @@ export default function GroundingResistance() {
                   ]}
                 />
               </div>
+              <ResultRow
+                label={locale === 'en' ? 'Design soil resistivity ρ·ψ' : '设计用土壤电阻率 ρ·ψ'}
+                value={result.rhoDesign.toFixed(1)}
+                unit="Ω·m"
+              />
+              <ResultRow
+                label={locale === 'en' ? 'Effective utilization factor η_eff' : '实际利用系数 η_eff'}
+                value={result.etaEff.toFixed(2)}
+              />
               <ResultRow label={copy.single} value={result.single.toFixed(3)} unit="Ω" />
               <ResultRow label={copy.verticalTotal} value={result.verticalTotal.toFixed(3)} unit="Ω" />
               {result.horizontalR !== null ? (

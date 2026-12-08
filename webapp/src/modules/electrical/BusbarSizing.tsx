@@ -199,8 +199,13 @@ export default function BusbarSizing() {
     const actualArea = barWidth * barThickness;
     const actualDensityHt = headTailCurrent / actualArea;
     const actualDensityMid = im / actualArea;
-    const rho = RESISTIVITY[material] ?? RESISTIVITY.copper;
+    const rho20 = RESISTIVITY[material] ?? RESISTIVITY.copper;
     const rhoMass = MATERIAL_DENSITY[material] ?? MATERIAL_DENSITY.copper;
+    // 电阻率温度修正：θ = 40℃ 环温 + 允许温升 ΔT（偏保守，取设计最高运行温度）；
+    // 铜 α = 0.00393 /K、铝 α = 0.00403 /K。20℃ 的 0.0184 在 75℃ 时约 0.0224（+22%）
+    const alphaT = material === 'aluminum' ? 0.00403 : 0.00393;
+    const workTempC = 40 + tempLimitK;
+    const rho = rho20 * (1 + alphaT * (workTempC - 20));
     const lossPerMeter = im * im * (rho / actualArea);
     const dropMvPerMeter = im * (rho / actualArea) * 1000;
 

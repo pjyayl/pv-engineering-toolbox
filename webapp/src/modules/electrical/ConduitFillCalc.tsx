@@ -80,7 +80,7 @@ interface WireGroup {
 const DEFAULTS = {
   inputMode: 'section' as 'section' | 'od',
   groups: [
-    { value: 2.5, count: 3 },
+    { value: 10.2, count: 3 },
     { value: 0, count: 0 },
   ] as WireGroup[],
   fillRatio: 30,
@@ -242,7 +242,7 @@ export default function ConduitFillCalc() {
       groupsValid &&
       Number.isFinite(fillRatio) &&
       fillRatio > 0 &&
-      fillRatio <= 100 &&
+      fillRatio <= 40 &&
       (conduitType === 'round' || (Number.isFinite(trunkingWidth) && trunkingWidth > 0));
 
     if (!valid) {
@@ -429,7 +429,7 @@ export default function ConduitFillCalc() {
               onChange={(v) => setField('fillRatio', v)}
               step={1}
               min={5}
-              max={60}
+              max={40}
               rangeHint={{ min: 25, max: 40, message: copy.fillRatioWarn }}
             />
             <SelectField

@@ -133,9 +133,9 @@ export default function OptimalTilt() {
     if (!isValid) return null;
     let base: number;
     if (lat <= 25) base = 0.87 * lat;
-    else if (lat <= 40) base = 0.76 * lat + 3.1;
-    else if (lat <= 50) base = 0.5 * lat + 16.3;
-    else base = 0.3 * lat + 30;
+    else if (lat <= 40) base = 21.75 + 0.7833 * (lat - 25);
+    else if (lat <= 50) base = 33.5 + 0.78 * (lat - 40);
+    else base = 41.3 + 0.3 * (lat - 50);
 
     let offset = 0;
     if (bias === 'winter') offset = 15;
