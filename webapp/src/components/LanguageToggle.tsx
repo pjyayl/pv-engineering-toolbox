@@ -1,4 +1,3 @@
-import React from 'react';
 import { useLocale } from '../i18n/LocaleContext';
 
 /** 中/英双语分段控制器：macOS 风格 segmented pill，点击非当前语言项切换 zh ⇄ en */

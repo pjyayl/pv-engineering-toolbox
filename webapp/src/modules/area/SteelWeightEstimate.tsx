@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton, SelectField } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -67,8 +67,8 @@ const DEFAULTS = {
 const COPY = {
   zh: {
     galvPct: '镀锌层增重',
-    galvPctHelp: '热浸镀锌层重量约占型钢净重的 3%～5%，按镀层标准取值',
-    galvWeight: '含镀锌总重',
+    galvPctHelp: '热浸镀锌层重量约占型钢净重的 3%～5%，按镀层标准取值；与下料损耗分别计算，互不重复',
+    galvWeight: '镀锌层重量',
     title: '支架型钢 BOM 用量与重量/造价估算',
     description:
       '支持多构件型钢 BOM 清单（立柱、主梁、檩条、斜撑等可自由增删行），按各型钢单位理论重量（kg/m）、单根长度与数量汇总净重、含下料镀锌余量总用钢量、分项造价及单千瓦用钢指标。',
@@ -85,8 +85,8 @@ const COPY = {
     qtyUnit: '根',
     addMember: '+ 添加支架构件',
     removeMember: '删除构件',
-    lossMargin: '下料损耗与热镀锌增重余量',
-    lossWarn: '支架型钢下料损耗与热浸镀锌增重余量通常取 0%～10%',
+    lossMargin: '下料损耗余量',
+    lossWarn: '支架型钢下料损耗通常取 0%～10%（镀锌增重请在下方单独填写）',
     pricePerKg: '钢材综合单价',
     priceWarn: '常规热镀锌光伏型钢采购单价典型区间 2.5～12.0 元/kg',
     plantCapacity: '对应装机容量（用于核算单瓦指标）',
@@ -114,8 +114,8 @@ const COPY = {
   },
   en: {
     galvPct: 'Galvanising weight',
-    galvPctHelp: 'Hot-dip zinc coating adds about 3%–5% to the net steel weight',
-    galvWeight: 'Total weight incl. galvanising',
+    galvPctHelp: 'Hot-dip zinc coating adds about 3%–5% to the net steel weight; applied separately from cutting loss',
+    galvWeight: 'Zinc coating weight',
     title: 'Steel Mount BOM Weight & Cost Estimate',
     description:
       'Multi-member structural steel BOM estimator (add/remove posts, main beams, purlins, braces): aggregates net weight, total weight with cutting/galvanizing allowance, procurement cost, and kg/kWp intensity.',
@@ -132,8 +132,8 @@ const COPY = {
     qtyUnit: 'pcs',
     addMember: '+ Add Steel Member',
     removeMember: 'Remove member',
-    lossMargin: 'Cutting & galvanizing allowance',
-    lossWarn: 'Typical cutting waste & hot-dip galvanizing allowance is 0%–10%',
+    lossMargin: 'Cutting loss allowance',
+    lossWarn: 'Typical cutting waste allowance is 0%–10% (enter galvanising separately below)',
     pricePerKg: 'Blended steel unit price',
     priceWarn: 'Typical galvanized PV steel price ranges from 2.5–12.0 CNY/kg',
     plantCapacity: 'Associated PV capacity (for specific metrics)',
@@ -160,6 +160,87 @@ const COPY = {
     invalidInput: 'Check all member rows and global inputs: unit weight > 0, length ≥ 0, qty ≥ 0, allowance [0, 50]%, price ≥ 0, capacity ≥ 0.',
   },
 };
+
+export interface SteelMemberInput {
+  role: string;
+  sectionKey: string;
+  customWeight: number;
+  unitLength: number;
+  qty: number;
+}
+
+export interface SteelWeightParams {
+  members: SteelMemberInput[];
+  lossMargin: number;
+  galvPct: number;
+  pricePerKg: number;
+  plantCapacityKw: number;
+}
+
+export interface SteelWeightRow {
+  role: string;
+  sectionKey: string;
+  rowLength: number;
+  rowNetKg: number;
+  rowTotalKg: number;
+  rowCost: number;
+}
+
+/**
+ * 支架型钢用量与重量（纯函数，供单元测试与界面共用）。
+ * 下料损耗与镀锌增重各自只乘一次：total = Σ(net × (1+loss/100) × (1+galvPct/100))。
+ */
+export function computeSteelWeight(params: SteelWeightParams) {
+  const { members, lossMargin, galvPct, pricePerKg, plantCapacityKw } = params;
+
+  const globalValid =
+    Number.isFinite(lossMargin) &&
+    lossMargin >= 0 &&
+    lossMargin <= 50 &&
+    Number.isFinite(galvPct) &&
+    galvPct >= 0 &&
+    galvPct <= 15 &&
+    Number.isFinite(pricePerKg) &&
+    pricePerKg >= 0 &&
+    Number.isFinite(plantCapacityKw) &&
+    plantCapacityKw >= 0;
+  if (!globalValid) return null;
+
+  const cuttingFactor = 1 + lossMargin / 100;
+  const galvFactor = 1 + galvPct / 100;
+
+  const rows: SteelWeightRow[] = [];
+  for (const m of members) {
+    const activeKey = m.sectionKey === 'custom' || m.sectionKey in SECTIONS ? m.sectionKey : Object.keys(SECTIONS)[0];
+    const wPerM = activeKey === 'custom' ? m.customWeight : (SECTIONS[activeKey] ?? 0);
+    const validRow =
+      Number.isFinite(wPerM) && wPerM > 0 && Number.isFinite(m.unitLength) && m.unitLength >= 0 && Number.isFinite(m.qty) && m.qty >= 0;
+    if (!validRow) return null;
+    const rowLength = m.unitLength * m.qty;
+    const rowNetKg = rowLength * wPerM;
+    const rowTotalKg = rowNetKg * cuttingFactor * galvFactor;
+    rows.push({
+      role: m.role,
+      sectionKey: activeKey,
+      rowLength,
+      rowNetKg,
+      rowTotalKg,
+      rowCost: rowTotalKg * pricePerKg,
+    });
+  }
+
+  const totalLength = rows.reduce((s, r) => s + r.rowLength, 0);
+  const netWeight = rows.reduce((s, r) => s + r.rowNetKg, 0);
+  const totalWeight = rows.reduce((s, r) => s + r.rowTotalKg, 0);
+  const totalWeightTons = totalWeight / 1000;
+  const totalCost = totalWeight * pricePerKg;
+  const kgPerKw = plantCapacityKw > 0 ? totalWeight / plantCapacityKw : null;
+  const costPerW = plantCapacityKw > 0 ? totalCost / (plantCapacityKw * 1000) : null;
+  // 镀锌层自身重量 = 总重 − 总重/镀锌系数（与“镀锌层重量”标签一致）
+  const galvWeight = totalWeight - totalWeight / galvFactor;
+
+  return { rows, totalLength, netWeight, totalWeight, totalWeightTons, totalCost, kgPerKw, costPerW, galvWeight };
+}
 
 export default function SteelWeightEstimate() {
   const { locale } = useLocale();
@@ -211,56 +292,10 @@ export default function SteelWeightEstimate() {
 
   const formatRole = (rawRole: string) => DEFAULT_ROLE_LABELS[rawRole]?.[locale] ?? rawRole;
 
-  const result = useMemo(() => {
-    const globalValid =
-      Number.isFinite(lossMargin) &&
-      lossMargin >= 0 &&
-      lossMargin <= 50 &&
-      Number.isFinite(pricePerKg) &&
-      pricePerKg >= 0 &&
-      Number.isFinite(plantCapacityKw) &&
-      plantCapacityKw >= 0;
-    if (!globalValid) return null;
-
-    const factor = 1 + lossMargin / 100;
-    const rows = members.map((m) => {
-      const activeKey = m.sectionKey === 'custom' || m.sectionKey in SECTIONS ? m.sectionKey : Object.keys(SECTIONS)[0];
-      const wPerM = activeKey === 'custom' ? m.customWeight : (SECTIONS[activeKey] ?? 0);
-      const validRow =
-        Number.isFinite(wPerM) &&
-        wPerM > 0 &&
-        Number.isFinite(m.unitLength) &&
-        m.unitLength >= 0 &&
-        Number.isFinite(m.qty) &&
-        m.qty >= 0;
-      if (!validRow) return null;
-      const rowLength = m.unitLength * m.qty;
-      const rowNetKg = rowLength * wPerM;
-      const rowTotalKg = rowNetKg * factor;
-      const rowCost = rowTotalKg * pricePerKg;
-      return {
-        role: formatRole(m.role) || activeKey,
-        rowLength,
-        rowNetKg,
-        rowTotalKg,
-        rowCost,
-      };
-    });
-
-    if (rows.some((r) => r === null)) return null;
-    const validRows = rows as NonNullable<(typeof rows)[number]>[];
-
-    const totalLength = validRows.reduce((s, r) => s + r.rowLength, 0);
-    const netWeight = validRows.reduce((s, r) => s + r.rowNetKg, 0);
-    const galvFactor = 1 + galvPct / 100;
-    const totalWeight = validRows.reduce((s, r) => s + r.rowTotalKg, 0) * galvFactor;
-    const totalWeightTons = totalWeight / 1000;
-    const totalCost = totalWeight * pricePerKg;
-    const kgPerKw = plantCapacityKw > 0 ? totalWeight / plantCapacityKw : null;
-    const costPerW = plantCapacityKw > 0 ? totalCost / (plantCapacityKw * 1000) : null;
-
-    return { validRows, totalLength, netWeight, totalWeight, totalWeightTons, totalCost, kgPerKw, costPerW, galvWeight: totalWeight - totalWeight / galvFactor };
-  }, [members, lossMargin, pricePerKg, plantCapacityKw, locale, galvPct]);
+  const result = useMemo(
+    () => computeSteelWeight({ members, lossMargin, galvPct, pricePerKg, plantCapacityKw }),
+    [members, lossMargin, pricePerKg, plantCapacityKw, galvPct],
+  );
 
   const formatSectionOption = (k: string) => {
     const label = locale === 'en' ? (SECTION_LABELS_EN[k] ?? k) : k;
@@ -446,9 +481,9 @@ export default function SteelWeightEstimate() {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.validRows.map((r, i) => (
+                  {result.rows.map((r, i) => (
                     <tr key={i}>
-                      <td>{r.role}</td>
+                      <td>{formatRole(r.role) || r.sectionKey}</td>
                       <td>{r.rowLength.toFixed(1)}</td>
                       <td>{r.rowTotalKg.toFixed(1)}</td>
                       <td>{r.rowCost.toFixed(0)}</td>

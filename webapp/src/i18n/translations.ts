@@ -5,7 +5,7 @@ export const isMacPlatform =
 
 /**
  * 界面框架（Header/Sidebar/Home/搜索/工具条/项目与计算书等）的双语字典。
- * 全部 26 个计算器的分类与详情页均已支持中英双语切换。
+ * 全部 37 个计算器的分类与详情页均已支持中英双语切换。
  */
 export const translations = {
   zh: {
@@ -70,6 +70,9 @@ export const translations = {
     projectImportedToast: (name: string) => `已导入项目：${name}`,
     projectImportErrorToast: '导入失败：无效的 .pvproj.json 项目文件',
     projectDeleteMinWarn: '至少保留一个项目',
+    projectDeleteConfirmHint: (name: string) =>
+      `将删除「${name}」下保存的全部计算参数，且无法恢复。建议先用「导出」备份 .pvproj.json。`,
+    projectDeleteConfirmBtn: '确认删除',
 
     // 公式与依据弹窗
     formulaBtnLabel: '公式与依据',
@@ -79,6 +82,7 @@ export const translations = {
     formulaVariables: '参数与符号说明',
     formulaStandards: '参考规范与标准',
     formulaAssumptions: '适用假设与工程边界',
+    formulaMissing: '该计算器的公式说明整理中，暂未收录。',
     closeModal: '关闭',
 
     // 计算书抽屉
@@ -101,6 +105,8 @@ export const translations = {
     calcBookNoEntriesToast: '计算书暂无内容可导出',
     calcBookExportedToast: '计算书已导出',
     calcBookClearedToast: '已清空当前项目计算书',
+    calcBookClearConfirmHint: (n: number) => `将删除当前项目计算书的 ${n} 条记录，且无法恢复。是否继续？`,
+    calcBookClearConfirmBtn: '确认清空',
     csvColIndex: '序号',
     csvColCalculator: '计算器',
     csvColSection: '类别',
@@ -171,6 +177,9 @@ export const translations = {
     projectImportedToast: (name: string) => `Imported project: ${name}`,
     projectImportErrorToast: 'Import failed: invalid .pvproj.json file',
     projectDeleteMinWarn: 'At least one project must remain',
+    projectDeleteConfirmHint: (name: string) =>
+      `All saved calculation inputs in \"${name}\" will be deleted permanently. Export the .pvproj.json backup first if needed.`,
+    projectDeleteConfirmBtn: 'Delete permanently',
 
     // Formula Modal
     formulaBtnLabel: 'Formula & Basis',
@@ -180,6 +189,7 @@ export const translations = {
     formulaVariables: 'Variables & Units',
     formulaStandards: 'Referenced Codes & Standards',
     formulaAssumptions: 'Assumptions & Scope',
+    formulaMissing: 'Formula documentation for this calculator is not available yet.',
     closeModal: 'Close',
 
     // Calculation Book
@@ -202,6 +212,8 @@ export const translations = {
     calcBookNoEntriesToast: 'No entries to export',
     calcBookExportedToast: 'Calculation Book exported',
     calcBookClearedToast: 'Calculation Book cleared',
+    calcBookClearConfirmHint: (n: number) => `This will delete all ${n} entries in the current project's Calculation Book. Continue?`,
+    calcBookClearConfirmBtn: 'Clear permanently',
     csvColIndex: '#',
     csvColCalculator: 'Calculator',
     csvColSection: 'Section',

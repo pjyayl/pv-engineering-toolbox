@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -181,7 +181,7 @@ export default function PrLossBreakdown() {
           unit: '%',
           tone: result.level === 'good' ? 'good' : result.level === 'normal' ? 'warn' : 'bad',
         },
-        { label: copy.kpiEnergy, value: Math.round(result.energy).toLocaleString(), unit: 'kWh/年' },
+        { label: copy.kpiEnergy, value: Math.round(result.energy).toLocaleString(), unit: locale === 'zh' ? 'kWh/年' : 'kWh/yr' },
         { label: copy.kpiYield, value: result.yieldPerKwp.toFixed(0), unit: 'kWh/kWp' },
       ]
     : undefined;

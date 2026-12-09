@@ -1,7 +1,7 @@
 {
   "name": "pv-engineering-toolbox",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "光伏工程计算工具箱 —— 面向光伏电站设计/工程人员的常用计算器集合",
   "type": "module",
   "scripts": {
@@ -9,6 +9,8 @@
     "build": "tsc -b && vite build",
     "export:html": "tsc -b && node scripts/export-singlefile.mjs",
     "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -19,7 +21,9 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "esbuild": "^0.21.5",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "vite": "^5.4.11",
+    "vitest": "^2.1.9"
   }
 }

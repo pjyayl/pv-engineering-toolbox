@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FlatCalc } from '../modules/registry';
 import { formulaSpecs } from '../modules/formulaSpecs';
@@ -89,7 +89,11 @@ export default function FormulaModal({
               <p className="formula-assumption-text">{spec.assumptions[locale]}</p>
             </section>
           </div>
-        ) : null}
+        ) : (
+          <div className="modal-body">
+            <p className="formula-assumption-text">{t.formulaMissing}</p>
+          </div>
+        )}
       </div>
     </div>,
     document.body,

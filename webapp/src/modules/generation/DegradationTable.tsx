@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton } from '../../components/fields';
 import DegradationChart from '../../components/visuals/DegradationChart';

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { SharedValuesContext, SharedValues, SharedValuesKey, defaultSharedValues } from './sharedValues';
+import { useProjects } from './ProjectProvider';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 
 const STORAGE_KEY = 'pv-toolbox:shared-values';
@@ -16,7 +17,10 @@ function sanitizeSharedValues(raw: unknown): SharedValues {
 }
 
 export function SharedValuesProvider({ children }: { children: React.ReactNode }) {
-  const [rawValues, setRawValues] = useLocalStorage<SharedValues>(STORAGE_KEY, defaultSharedValues);
+  const { activeProjectId } = useProjects();
+  // 共享值必须随项目隔离：key 带项目 id，否则切换项目会拉取上一个项目的数值
+  const storageKey = `${STORAGE_KEY}:${activeProjectId}`;
+  const [rawValues, setRawValues] = useLocalStorage<SharedValues>(storageKey, defaultSharedValues);
 
   const values = useMemo(() => sanitizeSharedValues(rawValues), [rawValues]);
 
@@ -26,7 +30,9 @@ export function SharedValuesProvider({ children }: { children: React.ReactNode }
       setValue: <K extends SharedValuesKey>(key: K, value: SharedValues[K]) => {
         setRawValues((prev) => {
           const clean = sanitizeSharedValues(prev);
-          return clean[key] === value ? clean : { ...clean, [key]: value };
+          // 值没变时必须返回 prev 本身：返回新对象会让 Provider 每帧产生新 context，
+          // 触发依赖 setValue 的 useEffect 再次写入，最终 stack 溢出（Maximum update depth）。
+          return clean[key] === value ? prev : { ...clean, [key]: value };
         });
       },
     }),

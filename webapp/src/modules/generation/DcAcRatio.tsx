@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -166,8 +166,8 @@ export default function DcAcRatio() {
     };
   }, [dcKwp, acKw, peakSunHours, peakRatio, tempDeratePct]);
 
-  const lossTone: 'good' | 'warn' | 'bad' = !result.valid
-    ? 'default' as never
+  const lossTone: 'default' | 'good' | 'warn' | 'bad' = !result.valid
+    ? 'default'
     : result.loss <= 0.02
       ? 'good'
       : result.loss <= 0.05

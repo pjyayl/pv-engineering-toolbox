@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -46,6 +46,8 @@ const COPY = {
     allow: '屋面允许均布荷载',
     util: '利用率',
     spare: '富余量',
+    deficit: '超出量',
+    govLabel: '控制组合来源',
     verdict: '安装判定',
     ok: '可安装',
     check: '需结构复核',
@@ -93,6 +95,8 @@ const COPY = {
     allow: 'Roof allowable uniform load',
     util: 'Utilisation',
     spare: 'Margin',
+    deficit: 'Excess over allowable',
+    govLabel: 'Governing combination',
     verdict: 'Verdict',
     ok: 'Installable',
     check: 'Needs structural review',
@@ -267,7 +271,13 @@ export default function RoofLoadCheck() {
                 unit="%"
                 tone={result.util <= 100 ? 'good' : result.util <= 115 ? 'warn' : 'bad'}
               />
-              <ResultRow label={copy.spare} value={result.spare.toFixed(2)} unit="kN/m²" tone={result.spare >= 0 ? 'good' : 'bad'} />
+              <ResultRow
+                label={result.spare >= 0 ? copy.spare : copy.deficit}
+                value={Math.abs(result.spare).toFixed(2)}
+                unit="kN/m²"
+                tone={result.spare >= 0 ? 'good' : 'bad'}
+              />
+              <ResultRow label={copy.govLabel} value={result.gov} />
               <ResultRow
                 label={copy.verdict}
                 value={result.verdict === 'ok' ? copy.ok : result.verdict === 'check' ? copy.check : copy.no}

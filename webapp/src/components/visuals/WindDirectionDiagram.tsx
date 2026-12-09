@@ -1,4 +1,3 @@
-import React from 'react';
 
 /**
  * 风荷载作用示意图（原理图，非精确比例）：

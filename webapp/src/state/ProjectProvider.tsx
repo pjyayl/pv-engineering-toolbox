@@ -53,6 +53,47 @@ function sanitizeCalcState<T extends Record<string, unknown>>(
   return result as T;
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/**
+ * 只保留可安全渲染的值（有限数字 / 字符串 / 布尔 / 及由它们组成的数组与对象）。
+ * 导入文件里的 `null`、嵌套数组、函数等会让计算器在校验逻辑之前就抛错并白屏，这里统一剥离。
+ */
+function sanitizeImportedValue(v: unknown, depth = 0): unknown {
+  if (depth > 3) return undefined;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'string' || typeof v === 'boolean') return v;
+  if (Array.isArray(v)) {
+    const arr: unknown[] = [];
+    for (const item of v) {
+      if (item === null || item === undefined) continue;
+      if (typeof item === 'number' || typeof item === 'string' || typeof item === 'boolean') {
+        if (typeof item === 'number' && !Number.isFinite(item)) continue;
+        arr.push(item);
+      } else if (isPlainObject(item)) {
+        const obj: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(item)) {
+          const clean = sanitizeImportedValue(val, depth + 1);
+          if (clean !== undefined) obj[k] = clean;
+        }
+        arr.push(obj);
+      }
+    }
+    return arr;
+  }
+  if (isPlainObject(v)) {
+    const obj: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v)) {
+      const clean = sanitizeImportedValue(val, depth + 1);
+      if (clean !== undefined) obj[k] = clean;
+    }
+    return obj;
+  }
+  return undefined;
+}
+
 export interface ProjectApi {
   projects: ProjectRecord[];
   activeProject: ProjectRecord;
@@ -247,9 +288,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
         const validatedStates: Record<string, Record<string, unknown>> = {};
         for (const [calcId, rawState] of Object.entries(payload.calcStates)) {
-          if (rawState && typeof rawState === 'object' && !Array.isArray(rawState)) {
-            validatedStates[calcId] = rawState as Record<string, unknown>;
+          if (!isPlainObject(rawState)) continue;
+          if (typeof calcId !== 'string' || !calcId || calcId.length > 64) continue;
+          const clean: Record<string, unknown> = {};
+          for (const [field, val] of Object.entries(rawState)) {
+            const sanitized = sanitizeImportedValue(val);
+            if (sanitized !== undefined) clean[field] = sanitized;
           }
+          if (Object.keys(clean).length > 0) validatedStates[calcId] = clean;
         }
         const rawName = typeof payload.name === 'string' ? payload.name.trim().slice(0, 80) : '';
         const imported: ProjectRecord = {

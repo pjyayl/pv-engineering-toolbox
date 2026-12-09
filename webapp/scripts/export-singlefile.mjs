@@ -5,7 +5,7 @@ import esbuild from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const outHtmlPath = path.resolve(rootDir, '../../完整应用-双击打开.html');
+const outHtmlPath = path.resolve(rootDir, '../完整应用-双击打开.html');
 const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 
 const result = await esbuild.build({

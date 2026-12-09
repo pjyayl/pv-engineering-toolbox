@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -253,7 +253,7 @@ export default function BessEconomics() {
         {
           label: copy.kpiPayback,
           value: result.payback !== null ? result.payback.toFixed(1) : copy.noPayback,
-          unit: result.payback !== null ? '年' : undefined,
+          unit: result.payback !== null ? (locale === 'zh' ? '年' : 'yr') : undefined,
           tone: result.payback !== null && result.payback <= 7 ? 'good' : 'warn',
         },
         {
@@ -262,7 +262,7 @@ export default function BessEconomics() {
           unit: '%',
           tone: result.irr !== null && result.irr >= 0.08 ? 'good' : 'warn',
         },
-        { label: copy.kpiLcos, value: result.lcos.toFixed(3), unit: '元/kWh' },
+        { label: copy.kpiLcos, value: result.lcos.toFixed(3), unit: locale === 'zh' ? '元/kWh' : 'CNY/kWh' },
       ]
     : undefined;
 

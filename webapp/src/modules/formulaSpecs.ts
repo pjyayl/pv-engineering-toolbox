@@ -145,7 +145,7 @@ export const formulaSpecs: Record<string, FormulaSpec> = {
     equations: [
       'w0 = 0.5 · 1.25 · v² / 1000   (kN/m²)',
       'μz(A/B/C/D, z) = c_rough · (max(z, z_min) / 10)^(2α)   (GB 50009 幂律)',
-      'wk = βz · μs · μz · w0,   wd = γQ · wk',
+      'wk = β_eff · |μs| · μz · w0,   wd = γQ · wk   (β_eff = βgz 围护 / βz 主体)',
       'Fk = wk · A,   Fd = wd · A   (kN)',
     ],
     variables: {
@@ -162,8 +162,8 @@ export const formulaSpecs: Record<string, FormulaSpec> = {
     },
     standards: ['GB 50009-2012 §8', 'GB 55001-2021 §4.2', 'IEC 61215'],
     assumptions: {
-      zh: '支持按 GB 50009 地面粗糙度与高度自动计算 μz 或手动输入，支持风吸力与正风压双工况校核。',
-      en: 'Supports automatic GB 50009 terrain-height μz calculation or manual override across wind uplift and downward pressure cases.',
+      zh: '支持按 GB 50009 地面粗糙度与高度自动计算 μz 或手动输入。本模块每次只校核一个工况，wk 由输入的 |μs| 决定，不随“工况方向”切换自动变号：风吸（上掀，背面吸力型体系数，对背面额定荷载）与风压（下压，正面压力型体系数，对正面额定荷载）必须分别输入对应 μs 各算一次。',
+      en: 'Supports automatic GB 50009 terrain-height μz calculation or manual override. Each run checks a single case: wk follows the |μs| you enter and does not change sign with a condition switch. Uplift (rear suction μs vs rear rating) and downward pressure (front pressure μs vs front rating) must be run separately.',
     },
   },
   'snow-load': {
@@ -665,6 +665,284 @@ export const formulaSpecs: Record<string, FormulaSpec> = {
     assumptions: {
       zh: '同时校核组件冷态 1.15× Voc 是否超出 MPPT 控制器耐压，以及方阵每日能量盈余是否足以在合理天数内回充蓄电池。',
       en: 'Checks 1.15× cold string Voc against MPPT max voltage and estimates sunny-day battery recharge recovery time.',
+    },
+  },
+  'roof-load-check': {
+    equations: [
+      'gk = (g_system + g_ballast) · 9.80665 / 1000   (kN/m²)',
+      'c1 = 1.3·gk + 1.5·s_k,   c2 = 1.3·gk + 1.5·q_live,   c3 = 1.0·gk − 1.5·w_k',
+      'control = max(c1, c2),   util = control / q_allow × 100%',
+      'Δm_ballast = max(0, −c3) · 1000 / 9.80665   (kg/m²)',
+    ],
+    variables: {
+      zh: [
+        'g_system / g_ballast：组件+支架自重与配重折算面荷载 (kg/m²)，q_allow：屋面允许附加均布荷载 (kN/m²)',
+        's_k / w_k / q_live：雪荷载标准值、风吸标准值、屋面检修活荷载 (kN/m²)',
+        'c1 / c2 / c3：承载能力极限状态的基本组合（恒+雪、恒+活）与上拔（恒−风吸）组合 (kN/m²)',
+      ],
+      en: [
+        'g_system / g_ballast: PV + racking and ballast load (kg/m²), q_allow: allowable added roof load (kN/m²)',
+        's_k / w_k / q_live: snow, wind uplift and maintenance live load (kN/m²)',
+        'c1 / c2 / c3: ULS combinations (dead+snow, dead+live) and uplift (dead−wind) in kN/m²',
+      ],
+    },
+    standards: ['GB 55001-2021 §3', 'GB 50009-2012 §3/§7/§8', 'GB 50797-2012'],
+    assumptions: {
+      zh: '按水平投影面均布荷载做首轮屋面承载复核：只比较面荷载与允许值，不核算夹具/支座的局部集中反力、檩条与屋架局部承载力、防水层与粘结。允许荷载必须取自原结构图或鉴定报告。',
+      en: 'First-pass uniform-load check on the horizontal projection. Compares distributed loads only — clamp/support point reactions, purlin and truss local capacity, waterproofing and bonding need separate checks. The allowable load must come from original drawings or an appraisal report.',
+    },
+  },
+  'anchor-pullout': {
+    equations: [
+      'N_Rk,c = 7.0 · √f_cu · h_ef^1.5 / 1000 · min(1, c1/(1.5·h_ef), s/(3·h_ef))   (kN)',
+      'N_Rk,s = A_s · f_uk / 1000   (kN)',
+      'N_Rk = min(N_Rk,c, N_Rk,s),   N_Rd = N_Rk / 1.8,   SF = N_Rd / N',
+      'h_ef,req = [ 1.8·N·1000 / (7.0·√f_cu · min(edgeF, spacingF)) ]^(2/3)   (mm)',
+      'N_Rk(screw) = 3.0 · t · 0.8   (kN, 经验式)',
+    ],
+    variables: {
+      zh: [
+        'f_cu：混凝土立方体抗压强度 (MPa)，h_ef：有效锚固深度 (mm)，c1：边距 (mm)，s：锚栓间距 (mm)',
+        'A_s：螺栓应力截面积 (mm²)，f_uk：钢材抗拉强度 (MPa)，N：单个锚栓设计拉力 (kN)',
+        'edgeF = min(1, c1/(1.5h_ef))，spacingF = min(1, s/(3h_ef))：边距与间距折减系数',
+      ],
+      en: [
+        'f_cu: concrete cube strength (MPa), h_ef: effective embedment (mm), c1: edge distance (mm), s: anchor spacing (mm)',
+        'A_s: tensile stress area (mm²), f_uk: steel ultimate strength (MPa), N: design tension per anchor (kN)',
+        'edgeF = min(1, c1/(1.5h_ef)), spacingF = min(1, s/(3h_ef)): edge and spacing reduction factors',
+      ],
+    },
+    standards: ['GB 50797-2012', 'ETAG 001 / EOTA TR 029', 'GB 50010-2010'],
+    assumptions: {
+      zh: '混凝土锥体承载力按 7.0·√f_cu·h_ef^1.5 的简化式估算并乘以边距/间距折减，未计入基材开裂、群锚叠加、长期荷载与地震工况；压型钢板自攻钉为经验式，必须用厂家拉拔试验数据复核。',
+      en: 'Concrete cone capacity uses the simplified 7.0·√f_cu·h_ef^1.5 expression with edge/spacing reduction; cracked concrete, group effects, sustained load and seismic cases are not covered. Screw capacity is empirical — verify with manufacturer pull-out tests.',
+    },
+  },
+  'clamp-reaction': {
+    equations: [
+      'A = L · B / 10^6   (m²),   F_total = q_d · A · 1000   (N)',
+      'F_point = F_total / n_clamp   (N)',
+      'q_rail = q_d · (B / n_rail) / 1000   (kN/m)',
+      'σ_glass = 0.5 · q_d · l_span² / t² / 10^6   (MPa)',
+      'σ_clamp = F_point / (a · b)   (MPa)',
+    ],
+    variables: {
+      zh: [
+        'L / B：组件长边与短边 (mm)，q_d：设计面荷载 (Pa)，n_clamp：压块/夹具数量，n_rail：导轨根数',
+        'a / b：压块接触面尺寸 (mm)，t：玻璃厚度 (mm)，l_span：板跨（夹点间距与短边取小，mm）',
+        'σ_glass：玻璃最大弯曲应力，σ_clamp：压块承压应力 (MPa)',
+      ],
+      en: [
+        'L / B: module long and short side (mm), q_d: design pressure (Pa), n_clamp: clamp count, n_rail: rail count',
+        'a / b: clamp contact size (mm), t: glass thickness (mm), l_span: governing span (mm)',
+        'σ_glass: peak glass bending stress, σ_clamp: clamp bearing stress (MPa)',
+      ],
+    },
+    standards: ['GB 50009-2012 §8', 'IEC 61215', 'GB 15763.2'],
+    assumptions: {
+      zh: '玻璃按四边简支板、均布荷载取 0.5·q·l²/t² 的简化弯曲应力；压块按名义接触面积均分反力。未考虑风吸/风压组合、玻璃自重与边框约束、夹具滑移与螺栓预紧损失。',
+      en: 'Glass stress uses the simply-supported plate simplification 0.5·q·l²/t² under uniform load; clamp reaction is spread over the nominal contact area. Load combinations, glass self-weight, frame restraint, clamp slip and bolt preload loss are not modelled.',
+    },
+  },
+  'purlin-multispan': {
+    equations: [
+      'M_B = c_B · q · L²,   M_S = c_S · q · L²,   M_max = max(M_B, M_S)   (kN·m)',
+      'σ = M_max · 1000 / W   (MPa)',
+      'δ = c_δ · q · L_mm^4 / (E · 1000 · I · 10^4)   (mm)',
+      'δ_allow = L_mm / limit,   R_edge = c_R1 · q · L,   R_mid = c_R2 · q · L   (kN)',
+    ],
+    variables: {
+      zh: [
+        'q：檩条线荷载设计值 (kN/m)，L：单跨跨度 (m)，I / W：截面惯性矩 (cm⁴) 与抵抗矩 (cm³)，E：弹性模量 (GPa)',
+        'c_B / c_S / c_δ / c_R：按连续跨数（2～6 跨）取用的弯矩、挠度与支座反力系数',
+        'σ_allow = 215 MPa（Q235，t ≤ 16 mm），挠度限值取 L/150～L/250',
+      ],
+      en: [
+        'q: design line load (kN/m), L: span (m), I / W: moment of inertia (cm⁴) and section modulus (cm³), E: Young modulus (GPa)',
+        'c_B / c_S / c_δ / c_R: moment, deflection and reaction coefficients for 2–6 continuous spans',
+        'σ_allow = 215 MPa (Q235, t ≤ 16 mm); deflection limit L/150–L/250',
+      ],
+    },
+    standards: ['GB 50018-2002', 'GB 50017-2017', 'GB 50797-2012'],
+    assumptions: {
+      zh: '按等跨连续梁查表取弯矩/挠度/反力系数，荷载为竖向均布；未做整体稳定（侧向失稳）、扭转变形、风吸上拔与檩托局部承压验算，冷弯薄壁型钢的有效截面折减也未计入。',
+      en: 'Equal-span continuous beam coefficients are used with a uniform vertical load. Overall lateral-torsional stability, wind uplift, purlin-cleat local bearing and cold-formed effective-width reduction are not covered.',
+    },
+  },
+  'short-circuit-thermal': {
+    equations: [
+      'S_min = I_k · √t / k   (mm²)',
+      'S_eff = S · n,   util = S_min / S_eff × 100%',
+      'I_k,max = k · S_eff / √t / 1000   (kA)',
+      't_max = (k · S_eff / I_k)²   (s)',
+    ],
+    variables: {
+      zh: [
+        'I_k：预期短路电流 (kA)，t：保护动作时间 (s)，S：单根截面 (mm²)，n：并联根数',
+        'k：热稳定系数 (A·√s/mm²)，PVC 铜 115 / 铝 76；XLPE 铜 143 / 铝 94；裸导体铜 176 / 铝 116',
+        'S_min：满足热稳定所需最小截面，I_k,max / t_max：当前截面的耐流与耐时上限',
+      ],
+      en: [
+        'I_k: prospective fault current (kA), t: clearing time (s), S: section per run (mm²), n: parallel runs',
+        'k: thermal constant (A·√s/mm²) — PVC Cu 115 / Al 76; XLPE Cu 143 / Al 94; bare Cu 176 / Al 116',
+        'S_min: minimum thermal section; I_k,max / t_max: withstand current and time of the selected section',
+      ],
+    },
+    standards: ['GB 50054-2011 附录 A', 'IEC 60364-4-43 表 43.1'],
+    assumptions: {
+      zh: '按绝热过程计算（忽略散热），电流取对称短路电流有效值，未计入直流分量与限流型断路器的截断效应；动作时间应取保护电器的最长分断时间。',
+      en: 'Adiabatic heating assumption (no heat loss) using the symmetrical rms fault current; DC component and current-limiting device let-through are ignored. Use the longest clearing time of the protective device.',
+    },
+  },
+  'protection-coordination': {
+    equations: [
+      'ratio = I_n1 / I_n2 ≥ ratio_req   (熔断器 1.6、MCCB 1.5、MCB 2.0)',
+      'I_trip1 = 1.6 · I_n1   (上级为熔断器，按熔断系数)',
+      'I_trip1 = k_inst · I_n1   (上级为断路器，按瞬动整定倍数)',
+      '电流选择性：I_trip1 ≥ I_k,local；  I_n1,req = 标准序列中 ≥ ratio_req · I_n2 的最小值',
+    ],
+    variables: {
+      zh: [
+        'I_n1 / I_n2：上级与下级额定电流 (A)，k_inst：上级瞬动整定倍数（MCCB 常见 10 In，MCB B/C/D = 3/5/10）',
+        'I_k,local：下级出口处预期短路电流 (kA)，用于判断上级是否越级跳闸',
+        'ratio_req：按上下级电器类型查表所需最小额定电流比',
+      ],
+      en: [
+        'I_n1 / I_n2: upstream and downstream ratings (A), k_inst: upstream instantaneous multiple (MCCB ≈10 In, MCB B/C/D = 3/5/10)',
+        'I_k,local: prospective fault current at the downstream outlet (kA), used to detect upstream override',
+        'ratio_req: minimum rating ratio looked up from the device type pair',
+      ],
+    },
+    standards: ['GB 50054-2011', 'IEC 60947-2', 'IEC 60269-1'],
+    assumptions: {
+      zh: '比值法只保证额定电流层面的选择性，属工程经验判据；精确配合应以厂家选择性配合表（含限流型电器与级联数据）为准。熔断器按 1.6 In 约定熔断电流判断，而非断路器的瞬动倍数。',
+      en: 'The ratio method is a rule of thumb covering rating-level discrimination only. Exact coordination requires manufacturer selectivity tables (current-limiting and cascade data). Fuses are judged at the 1.6 In conventional fusing current, not a breaker instantaneous multiple.',
+    },
+  },
+  'lightning-protection': {
+    equations: [
+      'r0 = √( h_eff · (2·h_r − h_eff) ),   h_eff = min(h, h_r)',
+      'r_x = r0 − √( h_x · (2·h_r − h_x) )   (h_x < h_r)',
+      'covered: d ≤ r_x,   margin = r_x − d',
+      'h_req = h_r − √( h_r² − (d + √(h_x·(2h_r − h_x)))² )',
+    ],
+    variables: {
+      zh: [
+        'h：避雷针高度 (m)，h_x：被保护物高度 (m)，d：避雷针与被保护物的水平距离 (m)',
+        'h_r：滚球半径 (m)，按防雷类别 I/II/III 取 30 / 45 / 60 m',
+        'r0：地面保护半径，r_x：h_x 高度处的保护半径 (m)',
+      ],
+      en: [
+        'h: mast height (m), h_x: protected object height (m), d: horizontal distance (m)',
+        'h_r: rolling sphere radius (m) — class I/II/III = 30 / 45 / 60 m',
+        'r0: ground protection radius, r_x: protection radius at h_x (m)',
+      ],
+    },
+    standards: ['GB 50057-2010 §4.2/附录 D', 'IEC 62305-3'],
+    assumptions: {
+      zh: '只核算单支避雷针的直击雷保护范围；多针联合保护、避雷线、感应过电压（SPD 选型与通流容量）不在本计算内。针高超过滚球半径的部分不增加保护范围（按 h_r 截取）。',
+      en: 'Covers the direct-strike protection zone of a single mast only. Multi-mast combined protection, catenary wires and inductive surge protection (SPD selection) are out of scope. Mast height above h_r does not extend the zone (clipped at h_r).',
+    },
+  },
+  'dc-ac-ratio': {
+    equations: [
+      'p_peak = DC_kWp · k_peak · (1 − d_T/100)   (kW)',
+      'k = AC_kW / p_peak',
+      'L_clip(k) = √(1 − k²) − k · (π/2 − arcsin k),   k ≥ 1 → 0',
+      'E_AC = E_DC · (1 − L_clip),   ratio_max(L) = 1 / (k_L · k_peak)',
+    ],
+    variables: {
+      zh: [
+        'DC_kWp / AC_kW：直流装机与逆变器额定容量 (kW)，k_peak：峰值出力系数（组件超配峰值/STC），d_T：高温降额 (%)',
+        'k：峰值出力与 AC 容量之比，k ≥ 1 表示逆变器永不限功率',
+        'L_clip：按正弦半波削顶面积计算的削峰损失比例，k_L 为给定允许损失反解得到的 k',
+      ],
+      en: [
+        'DC_kWp / AC_kW: DC array and inverter rating (kW), k_peak: peak output factor, d_T: high-temperature derating (%)',
+        'k: peak output to AC rating ratio; k ≥ 1 means no clipping',
+        'L_clip: clipping loss from the clipped sine half-wave area; k_L is the k back-solved for an allowed loss',
+      ],
+    },
+    standards: ['GB 50797-2012', 'IEC 61724-1', 'NB/T 10394'],
+    assumptions: {
+      zh: '按理想正弦半波出力分布计算削峰损失，未计入云遮挡、组件失配、逆变器效率曲线与电网限功率；高温降额以固定百分比近似，实际应按当地极端背板温度与组件温度系数计算。',
+      en: 'Clipping loss assumes an ideal sine half-wave output profile; cloud transients, mismatch, the inverter efficiency curve and grid curtailment are ignored. Temperature derating is a fixed percentage — compute it from site cell temperature and the module temperature coefficient for design.',
+    },
+  },
+  'pr-loss-breakdown': {
+    equations: [
+      'PR = [ Π(1 − l_i/100) ] · η_inv/100 · (1 − d_1/100)',
+      'E_year = P_cap · h_peak · PR   (kWh)',
+      'Y_specific = h_peak · PR   (kWh/kWp)',
+    ],
+    variables: {
+      zh: [
+        'l_i：各分项损失率 (%，温度、脏污、失配、直流线损、交流线损、变压器、可用率、遮挡)',
+        'η_inv：逆变器效率 (%)，d_1：首年衰减 (%)，h_peak：峰值日照小时数 (h)',
+        'PR：系统效率（performance ratio），按乘性串联计算，不做线性相加',
+      ],
+      en: [
+        'l_i: individual loss rates (%, temperature, soiling, mismatch, DC/AC cabling, transformer, availability, shading)',
+        'η_inv: inverter efficiency (%), d_1: first-year degradation (%), h_peak: peak sun hours (h)',
+        'PR: performance ratio computed multiplicatively, not by summing losses',
+      ],
+    },
+    standards: ['IEC 61724-1', 'GB 50797-2012'],
+    assumptions: {
+      zh: '各分项损失按相互独立的乘性因子串联，避免把损失线性相加造成的重复计算；分项取值应来自实测或厂家数据，遮挡与失配在严重时不可按百分比近似。',
+      en: 'Loss terms are applied as independent multiplicative factors to avoid double counting. Values should come from measurement or datasheets; severe shading and mismatch are not well represented by a flat percentage.',
+    },
+  },
+  'cashflow-irr': {
+    equations: [
+      'CAPEX = P · c_unit · 1000   (元)',
+      'E_y = P · y_specific · (1 − d_1/100) · (1 − d_a/100)^(y−1)',
+      'p_blend = r_self · p_self + (1 − r_self) · p_export,   net_y = E_y · p_blend − OM',
+      'NPV = Σ net_y/(1+i)^y − CAPEX,   IRR: NPV(IRR) = 0',
+      'LCOE = (CAPEX + Σ OM/(1+i)^y) / ( Σ E_y/(1+i)^y )',
+    ],
+    variables: {
+      zh: [
+        'P：装机容量 (kWp)，c_unit：单位造价 (元/W)，y_specific：首年等效满发小时 (kWh/kWp)',
+        'd_1 / d_a：首年与逐年衰减率 (%)，r_self：自发自用比例 (%)，p_self / p_export：自用电价与上网电价 (元/kWh)',
+        'i：折现率，OM：年运维费 (元/年)，NPV：净现值，IRR：内部收益率，LCOE：平准化度电成本',
+      ],
+      en: [
+        'P: capacity (kWp), c_unit: unit cost (CNY/W), y_specific: first-year specific yield (kWh/kWp)',
+        'd_1 / d_a: first-year and annual degradation (%), r_self: self-consumption share (%), p_self / p_export: tariffs (CNY/kWh)',
+        'i: discount rate, OM: annual O&M (CNY/yr), NPV, IRR and LCOE as defined above',
+      ],
+    },
+    standards: ['NB/T 10394', 'IEC 61724-1', 'GB/T 51368-2019'],
+    assumptions: {
+      zh: '逐年现金流模型：收入随衰减率递减，运维费按装机固定，不考虑贷款利息、税费、补贴退坡与组件更换大修；IRR 由二分法在现金流序列上求根，无解时返回空值。',
+      en: 'Year-by-year cash flow: revenue degrades while O&M stays fixed per kWp. Debt service, taxes, subsidy step-downs and module replacement are excluded. IRR is solved by bisection on the flow series and returns null when no root exists.',
+    },
+  },
+  'bess-economics': {
+    equations: [
+      'E_usable = C · DoD,   CAPEX = C · c_unit',
+      'daily = E_usable · p_peak − (E_usable / η_rt) · p_valley',
+      'annual = daily · n_cycles · 365 + P_cut · p_demand · m_demand',
+      'payback = CAPEX / (annual − OM),   IRR from net_y = annual·0.98^(y−1) − OM',
+      'LCOS = Σ(OM/(1+i)^y) / Σ(E_y/(1+i)^y)',
+    ],
+    variables: {
+      zh: [
+        'C：额定容量 (kWh)，DoD：放电深度 (%)，η_rt：往返效率 (%)，n_cycles：日循环次数',
+        'p_peak / p_valley：峰谷电价 (元/kWh)，P_cut / p_demand / m_demand：需量削减功率、需量电价与月数',
+        'c_unit：单位容量造价 (元/kWh)，OM：年运维费，i：折现率，LCOS：平准化储能成本',
+      ],
+      en: [
+        'C: rated capacity (kWh), DoD: depth of discharge (%), η_rt: round-trip efficiency (%), n_cycles: cycles per day',
+        'p_peak / p_valley: peak and valley tariffs (CNY/kWh); P_cut / p_demand / m_demand: demand reduction, demand charge and months',
+        'c_unit: unit capex (CNY/kWh), OM: annual O&M, i: discount rate, LCOS: levelised cost of storage',
+      ],
+    },
+    standards: ['GB/T 36547-2018', 'NB/T 33015', 'IEC 62933-2-1'],
+    assumptions: {
+      zh: '按峰谷套利+需量削减的年收益模型，容量按每年 2% 衰减；不含电池更换、辅助用电、容量补偿与需求响应收益。循环次数超过 8000 次时提示寿命风险。',
+      en: 'Annual revenue model combining peak-valley arbitrage and demand-charge reduction, with 2%/yr capacity fade. Battery replacement, auxiliary consumption, capacity payments and demand-response revenue are excluded. A lifetime-risk warning appears above 8000 cycles.',
     },
   },
 };

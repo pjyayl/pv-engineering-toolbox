@@ -1,4 +1,3 @@
-import React from 'react';
 
 /**
  * 阵列前后排间距示意图（原理图，非精确比例）：

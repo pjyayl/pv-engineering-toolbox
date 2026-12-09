@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -133,7 +133,12 @@ export default function AnchorPullout() {
   const isScrew = anchorType === 'screw' || substrate === 'steeldeck';
 
   const result = useMemo(() => {
-    const valid = Number.isFinite(designTension) && designTension > 0 && Number.isFinite(hef) && hef > 0;
+    const valid =
+      Number.isFinite(designTension) &&
+      designTension > 0 &&
+      Number.isFinite(hef) &&
+      hef > 0 &&
+      (isScrew || (Number.isFinite(c1) && c1 > 0 && Number.isFinite(spacing) && spacing > 0));
     if (!valid) return { valid: false as const };
 
     if (isScrew) {
@@ -155,8 +160,10 @@ export default function AnchorPullout() {
     const nRk = Math.min(nCone, nSteel);
     const nRd = nRk / 1.8;
     const safety = nRd / designTension;
-    // 反解所需锚固深度（按混凝土控制，忽略折减）
-    const needHef = Math.pow((designTension * 1.8 * 1000) / (7.0 * Math.sqrt(fcu)), 2 / 3);
+    // 反解所需锚固深度（按混凝土控制）。必须把边距/间距折减一起计入，
+    // 否则在 c1 < 1.5·h_ef 或 s < 3·h_ef 的工况下会把所需深度算小。
+    const reduction = Math.min(edgeF, spaceF);
+    const needHef = Math.pow((designTension * 1.8 * 1000) / (7.0 * Math.sqrt(fcu) * reduction), 2 / 3);
 
     return { valid: true as const, screw: false, nCone, nSteel, nRk, nRd, safety, ok: safety >= 1, edgeF, spaceF, needHef };
   }, [designTension, hef, c1, spacing, concreteGrade, boltSize, steelGrade, isScrew, baseThickness]);

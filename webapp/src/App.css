@@ -1135,6 +1135,14 @@ select:focus-visible {
   background: var(--pv-primary-tint);
 }
 
+.calc-toolbar-export:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: var(--pv-border);
+  color: var(--pv-text-muted, var(--pv-text));
+  background: var(--pv-surface-alt);
+}
+
 .calc-toolbar-star {
   display: inline-flex;
   align-items: center;
@@ -2556,6 +2564,15 @@ table.calc-subtable tr:last-child td {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+}
+
+.project-delete-hint {
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pv-red-text);
+  margin-bottom: 4px;
 }
 
 .project-edit-row {
@@ -2613,8 +2630,16 @@ table.calc-subtable tr:last-child td {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  align-items: center;
   padding: 12px 20px;
   border-bottom: 1px solid var(--pv-border);
+}
+
+.drawer-confirm-hint {
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pv-red-text);
 }
 
 .preset-btn-danger:hover {

@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RootDir = (Resolve-Path (Join-Path $ScriptDir '..\..')).Path
+$RootDir = (Resolve-Path (Join-Path $ScriptDir '..')).Path
 $HtmlSource = Join-Path $RootDir '完整应用-双击打开.html'
 $OutExe = Join-Path $RootDir '光伏工程计算工具箱.exe'
 
@@ -9,7 +9,7 @@ if (-not (Test-Path -LiteralPath $HtmlSource)) {
     throw "未找到内嵌网页源文件: $HtmlSource"
 }
 
-# 1. Ensure Microsoft.Web.WebView2 1.0.4370.26 NuGet package is cached under 源代码\desktop\packages\
+# 1. Ensure Microsoft.Web.WebView2 1.0.4370.26 NuGet package is cached under desktop\packages\
 $Wv2Version = '1.0.4370.26'
 $PackagesDir = Join-Path $ScriptDir 'packages'
 $PkgDir = Join-Path $PackagesDir "Microsoft.Web.WebView2.$Wv2Version"

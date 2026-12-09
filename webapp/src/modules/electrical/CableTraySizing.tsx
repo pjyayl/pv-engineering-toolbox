@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField } from '../../components/fields';
 import UtilizationBarGroup from '../../components/visuals/UtilizationBarGroup';
@@ -223,11 +223,13 @@ export default function CableTraySizing() {
       Number.isFinite(trayHeight) &&
       Number.isFinite(fillRatio) &&
       Number.isFinite(extraLoadKgM) &&
+      Number.isFinite(liveLoadKgM) &&
       Number.isFinite(maxTrayLoadKgM) &&
       trayHeight > 0 &&
       fillRatio > 0 &&
       fillRatio <= 100 &&
       extraLoadKgM >= 0 &&
+      liveLoadKgM >= 0 &&
       maxTrayLoadKgM > 0;
 
     if (!valid) {
@@ -467,6 +469,7 @@ export default function CableTraySizing() {
                 min={10}
                 rangeHint={{ min: 80, max: 250, message: copy.maxTrayLoadWarn }}
               />
+            </div>
             <div className="calc-group-label">{copy.spanGroup}</div>
             <div className="calc-row-3col">
               <NumberField
@@ -487,7 +490,6 @@ export default function CableTraySizing() {
                 min={1}
               />
               <NumberField label={copy.eGpa} unit="GPa" value={eGpa} onChange={(v) => setField('eGpa', v)} step={1} min={10} />
-            </div>
             </div>
           </>
         }

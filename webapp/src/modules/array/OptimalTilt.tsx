@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { CalcPage, CalcGrid, CalcKpiItem, ResultRow, ResultMessage } from '../../components/CalcPanel';
 import { NumberField, SelectField } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -158,13 +158,15 @@ export default function OptimalTilt() {
     const candPerf = avgCos(candidateTilt);
     const candRelPct = optPerf.avg > 1e-6 ? (candPerf.avg / optPerf.avg) * 100 : 100;
 
-    const angles = [5, 10, 15, 20, Math.round(tilt * 10) / 10];
+    const angles = [5, 10, 15, 20, Math.round(tilt * 10) / 10]
+      .filter((a, idx, arr) => arr.findIndex((b) => Math.abs(a - b) < 0.05) === idx)
+      .sort((a, b) => a - b);
     const table = angles.map((a, idx) => {
       const p = avgCos(a);
       return {
         key: `${idx}-${a}`,
         angle: a,
-        isOpt: idx === angles.length - 1,
+        isOpt: Math.abs(a - Math.round(tilt * 10) / 10) < 0.05,
         w: p.w,
         eq: p.eq,
         s: p.s,

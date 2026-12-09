@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, CalcKpiItem, ResultRow, ResultMessage } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -117,13 +117,25 @@ const COPY = {
   },
 };
 
-export default function SnowLoad() {
-  const { locale } = useLocale();
-  const copy = COPY[locale];
-  const { values } = useSharedValues();
-  const { state, setField, reset } = useCalcState('snow-load', DEFAULTS);
-  const { s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa, stepHeight } = state;
+export interface SnowLoadParams {
+  s0: number;
+  beta: number;
+  snowMode: SnowMode;
+  customMuR: number;
+  driftMuR: number;
+  gammaQStr: string;
+  panelArea: number;
+  ratedSnowPa: number;
+  stepHeight: number;
+}
 
+/**
+ * 雪荷载（纯函数）。
+ * sk/sd 按水平投影面给出；组件平面上的雪重 = sk·A·cosβ，
+ * 法向等效压强再乘一次 cosβ 得 sd·cos²β（与组件机械荷载等级的校核口径一致）。
+ */
+export function computeSnowLoad(p: SnowLoadParams) {
+  const { s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa, stepHeight } = p;
   const gammaQ = parseFloat(gammaQStr);
   const isValid =
     Number.isFinite(s0) &&
@@ -140,36 +152,47 @@ export default function SnowLoad() {
     Number.isFinite(ratedSnowPa) &&
     ratedSnowPa > 0;
 
-  const result = useMemo(() => {
-    if (!isValid) return null;
-    let muR: number;
-    if (snowMode === 'blocked') muR = 1.0;
-    else if (snowMode === 'drift') muR = driftMuR;
-    else if (snowMode === 'custom') muR = customMuR;
-    else if (beta <= 25) muR = 1.0;
-    else if (beta <= 60) muR = 1.0 - (beta - 25) / 35;
-    else muR = 0;
+  if (!isValid) return null;
 
-    const sk = muR * s0;
-    const skPa = sk * 1000;
-    const sDesign = gammaQ * sk;
-    const sDesignPa = sDesign * 1000;
-    // 组件法向等效雪压：GB 50009 雪压按水平投影面给出，而 IEC 61215 机械荷载等级
-    // 是垂直于组件表面的均布压力，换算系数为 cos²β（雪重竖向 → 乘以 cosβ 得法向分量，
-    // 再除以组件面积 A 得压强，合计 cos²β）。
-    const cosBeta = Math.cos((beta * Math.PI) / 180);
-    const sNormal = sDesign * cosBeta * cosBeta;
-    const sNormalPa = sNormal * 1000;
-    // 参考积雪密度 150 kg/m³ (≈ 1.47 kN/m³): 厚度(cm) = sk(kN/m²) / 1.47 * 100
-    const snowDepthCm = (sk / 1.47) * 100;
-    const force = sk * panelArea;
-    const forceDesign = sDesign * panelArea;
-    const forceKgf = (force * 1000) / 9.8;
-    const pass = sNormalPa <= ratedSnowPa;
-    const marginPct = ((ratedSnowPa - sNormalPa) / ratedSnowPa) * 100;
-    const driftLengthM = stepHeight > 0 ? Math.min(2 * stepHeight, 8) : 0;
-    return { muR, sk, skPa, sDesign, sDesignPa, sNormal, sNormalPa, snowDepthCm, force, forceDesign, forceKgf, pass, marginPct, driftLengthM };
-  }, [isValid, s0, beta, snowMode, customMuR, gammaQ, panelArea, ratedSnowPa, stepHeight, driftMuR]);
+  let muR: number;
+  if (snowMode === 'blocked') muR = 1.0;
+  else if (snowMode === 'drift') muR = driftMuR;
+  else if (snowMode === 'custom') muR = customMuR;
+  else if (beta <= 25) muR = 1.0;
+  else if (beta <= 60) muR = 1.0 - (beta - 25) / 35;
+  else muR = 0;
+
+  const sk = muR * s0;
+  const skPa = sk * 1000;
+  const sDesign = gammaQ * sk;
+  const sDesignPa = sDesign * 1000;
+  const cosBeta = Math.cos((beta * Math.PI) / 180);
+  const cosBeta2 = cosBeta * cosBeta;
+  const sNormal = sDesign * cosBeta2;
+  const sNormalPa = sNormal * 1000;
+  // 参考积雪密度 150 kg/m³ (≈ 1.47 kN/m³): 厚度(cm) = sk(kN/m²) / 1.47 * 100
+  const snowDepthCm = (sk / 1.47) * 100;
+  // 组件平面上的雪荷载合力：水平投影雪压 × 组件面积 × cosβ
+  const force = sk * panelArea * cosBeta;
+  const forceDesign = sDesign * panelArea * cosBeta;
+  const forceKgf = (force * 1000) / 9.8;
+  const pass = sNormalPa <= ratedSnowPa;
+  const marginPct = ((ratedSnowPa - sNormalPa) / ratedSnowPa) * 100;
+  const driftLengthM = stepHeight > 0 ? Math.min(2 * stepHeight, 8) : 0;
+  return { muR, sk, skPa, sDesign, sDesignPa, sNormal, sNormalPa, snowDepthCm, force, forceDesign, forceKgf, pass, marginPct, driftLengthM };
+}
+
+export default function SnowLoad() {
+  const { locale } = useLocale();
+  const copy = COPY[locale];
+  const { values } = useSharedValues();
+  const { state, setField, reset } = useCalcState('snow-load', DEFAULTS);
+  const { s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa, stepHeight } = state;
+
+  const result = useMemo(
+    () => computeSnowLoad({ s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa, stepHeight }),
+    [s0, beta, snowMode, customMuR, driftMuR, gammaQStr, panelArea, ratedSnowPa, stepHeight],
+  );
 
   const kpis: CalcKpiItem[] = [
     { label: copy.kpiSk, value: result ? result.sk.toFixed(3) : '—', unit: result ? 'kN/m²' : undefined, tone: result ? 'good' : 'bad' },

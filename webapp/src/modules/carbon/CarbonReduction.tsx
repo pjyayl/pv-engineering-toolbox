@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -327,7 +327,7 @@ export default function CarbonReduction() {
             <div className="calc-row-2col">
               <NumberField
                 label={copy.greenCertPrice}
-                unit="元/张"
+                unit={locale === 'zh' ? '元/张' : 'CNY/sheet'}
                 help={copy.greenCertPriceHelp}
                 value={greenCertPrice}
                 onChange={(v) => setField('greenCertPrice', v)}

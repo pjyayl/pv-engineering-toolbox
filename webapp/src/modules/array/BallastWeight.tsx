@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, CalcKpiItem, ResultRow, ResultMessage } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -161,14 +161,46 @@ const COPY = {
   },
 };
 
-export default function BallastWeight() {
-  const { locale } = useLocale();
-  const copy = COPY[locale];
-  const { values } = useSharedValues();
-  const { state, setField, reset } = useCalcState('ballast-weight', DEFAULTS);
-  const { windSpeed, muS, muZ, betaZ, structType, betaGz, tiltDeg, area, selfWeight, safetyFactor, frictionMu, roofAllowableLoad, density, blockWeight } = state;
+export interface BallastParams {
+  windSpeed: number;
+  muS: number;
+  muZ: number;
+  betaZ: number;
+  structType: 'envelope' | 'main';
+  betaGz: number;
+  tiltDeg: number;
+  area: number;
+  selfWeight: number;
+  safetyFactor: number;
+  frictionMu: number;
+  roofAllowableLoad: number;
+  density: number;
+  blockWeight: number;
+}
 
-  // 配重压块按围护结构校核，默认用阵风系数 βgz（GB 50009 8.1.1-2）；切主体结构时用 βz
+/**
+ * 配重压块重量估算（纯函数）。
+ * 围护结构（默认）用阵风系数 βgz，主体结构用风振系数 βz —— structType 参与计算，
+ * 因此 βgz 变化必须触发重算（依赖数组已包含 structType / betaGz）。
+ */
+export function computeBallast(p: BallastParams) {
+  const {
+    windSpeed,
+    muS,
+    muZ,
+    betaZ,
+    structType,
+    betaGz,
+    tiltDeg,
+    area,
+    selfWeight,
+    safetyFactor,
+    frictionMu,
+    roofAllowableLoad,
+    density,
+    blockWeight,
+  } = p;
+
   const betaEff = structType === 'envelope' ? betaGz : betaZ;
 
   const isValid =
@@ -180,6 +212,7 @@ export default function BallastWeight() {
     muZ > 0 &&
     Number.isFinite(betaZ) &&
     betaZ > 0 &&
+    (structType === 'main' || (Number.isFinite(betaGz) && betaGz > 0)) &&
     Number.isFinite(tiltDeg) &&
     tiltDeg >= 0 &&
     tiltDeg <= 90 &&
@@ -198,62 +231,92 @@ export default function BallastWeight() {
     Number.isFinite(blockWeight) &&
     blockWeight > 0;
 
-  const result = useMemo(() => {
-    if (!isValid) return null;
-    const w0 = (windSpeed * windSpeed) / 1600;
-    const wk = betaEff * muZ * muS * w0;
-    const upliftForce = wk * area;
-    const horizThrust = wk * area * Math.sin((tiltDeg * Math.PI) / 180);
-    const selfForce = selfWeight * area;
+  if (!isValid) return null;
 
-    // 抗风掀：G_ballast + G_self >= k * Fu
-    const neededUplift = Math.max(0, upliftForce * safetyFactor - selfForce);
-    // 抗滑移：μ * (G_ballast + G_self - Fu) >= k * Fh  =>  G_ballast >= Fu + (k * Fh)/μ - G_self
-    const neededSlip = horizThrust > 0 ? Math.max(0, upliftForce + (safetyFactor * horizThrust) / frictionMu - selfForce) : 0;
-    const neededForce = Math.max(neededUplift, neededSlip);
-    const govMode = neededForce === 0 ? 'none' : neededSlip > neededUplift ? 'slip' : 'uplift';
+  const w0 = (windSpeed * windSpeed) / 1600;
+  const wk = betaEff * muZ * muS * w0;
+  const upliftForce = wk * area;
+  const horizThrust = wk * area * Math.sin((tiltDeg * Math.PI) / 180);
+  const selfForce = selfWeight * area;
 
-    const neededMassKg = (neededForce * 1000) / 9.8;
-    const neededVolumeM3 = neededMassKg / density;
-    const blockCount = neededMassKg > 0 ? Math.ceil(neededMassKg / blockWeight) : 0;
-    const actualMassKg = blockCount * blockWeight;
-    const actualBallastForce = (actualMassKg * 9.8) / 1000;
-    const actualUpliftSF = upliftForce > 1e-9 ? (selfForce + actualBallastForce) / upliftForce : null;
-    const netNormalForce = Math.max(0, selfForce + actualBallastForce - upliftForce);
-    const actualSlipSF = horizThrust > 1e-9 ? (frictionMu * netNormalForce) / horizThrust : null;
+  // 抗风掀：G_ballast + G_self >= k * Fu
+  const neededUplift = Math.max(0, upliftForce * safetyFactor - selfForce);
+  // 抗滑移：μ * (G_ballast + G_self - Fu) >= k * Fh
+  const neededSlip = horizThrust > 0 ? Math.max(0, upliftForce + (safetyFactor * horizThrust) / frictionMu - selfForce) : 0;
+  const neededForce = Math.max(neededUplift, neededSlip);
+  const govMode = neededForce === 0 ? 'none' : neededSlip > neededUplift ? 'slip' : 'uplift';
 
-    const ballastPerM2Kn = neededForce / area;
-    const ballastPerM2Kg = neededMassKg / area;
-    const totalRoofLoadKn = (selfForce + actualBallastForce) / area;
-    const roofOk = totalRoofLoadKn <= roofAllowableLoad;
-    const roofUtilPct = (totalRoofLoadKn / roofAllowableLoad) * 100;
+  const neededMassKg = (neededForce * 1000) / 9.8;
+  const neededVolumeM3 = neededMassKg / density;
+  const blockCount = neededMassKg > 0 ? Math.ceil(neededMassKg / blockWeight) : 0;
+  const actualMassKg = blockCount * blockWeight;
+  const actualBallastForce = (actualMassKg * 9.8) / 1000;
+  const actualUpliftSF = upliftForce > 1e-9 ? (selfForce + actualBallastForce) / upliftForce : null;
+  const netNormalForce = Math.max(0, selfForce + actualBallastForce - upliftForce);
+  const actualSlipSF = horizThrust > 1e-9 ? (frictionMu * netNormalForce) / horizThrust : null;
 
-    return {
-      w0,
-      wk,
-      upliftForce,
-      horizThrust,
-      selfForce,
-      neededUplift,
-      neededSlip,
-      neededForce,
-      govMode,
-      neededMassKg,
-      neededVolumeM3,
-      blockCount,
-      actualMassKg,
-      actualUpliftSF,
-      actualSlipSF,
-      ballastPerM2Kn,
-      ballastPerM2Kg,
-      totalRoofLoadKn,
-      roofOk,
-      roofUtilPct,
-    };
-  }, [isValid, windSpeed, muS, muZ, betaZ, tiltDeg, area, selfWeight, safetyFactor, frictionMu, roofAllowableLoad, density, blockWeight]);
+  const ballastPerM2Kn = neededForce / area;
+  const ballastPerM2Kg = neededMassKg / area;
+  const totalRoofLoadKn = (selfForce + actualBallastForce) / area;
+  const roofOk = totalRoofLoadKn <= roofAllowableLoad;
+  const roofUtilPct = (totalRoofLoadKn / roofAllowableLoad) * 100;
+
+  return {
+    betaEff,
+    w0,
+    wk,
+    upliftForce,
+    horizThrust,
+    selfForce,
+    neededUplift,
+    neededSlip,
+    neededForce,
+    govMode,
+    neededMassKg,
+    neededVolumeM3,
+    blockCount,
+    actualMassKg,
+    actualUpliftSF,
+    actualSlipSF,
+    ballastPerM2Kn,
+    ballastPerM2Kg,
+    totalRoofLoadKn,
+    roofOk,
+    roofUtilPct,
+  };
+}
+
+export default function BallastWeight() {
+  const { locale } = useLocale();
+  const copy = COPY[locale];
+  const { values } = useSharedValues();
+  const { state, setField, reset } = useCalcState('ballast-weight', DEFAULTS);
+  const { windSpeed, muS, muZ, betaZ, structType, betaGz, tiltDeg, area, selfWeight, safetyFactor, frictionMu, roofAllowableLoad, density, blockWeight } = state;
+
+  const result = useMemo(
+    () =>
+      computeBallast({
+        windSpeed,
+        muS,
+        muZ,
+        betaZ,
+        structType,
+        betaGz,
+        tiltDeg,
+        area,
+        selfWeight,
+        safetyFactor,
+        frictionMu,
+        roofAllowableLoad,
+        density,
+        blockWeight,
+      }),
+    [windSpeed, muS, muZ, betaZ, structType, betaGz, tiltDeg, area, selfWeight, safetyFactor, frictionMu, roofAllowableLoad, density, blockWeight],
+  );
 
   const handlePullWindWk = (wkVal: number) => {
-    const denom = betaZ * muZ * muS;
+    // 反算风速必须用与 wk 同源的系数（围护结构 βgz / 主体结构 βz），否则 v0 偏大
+    const denom = (structType === 'envelope' ? betaGz : betaZ) * muZ * muS;
     if (!Number.isFinite(denom) || denom <= 0 || wkVal < 0) return;
     const equivV0 = Math.sqrt((wkVal * 1600) / denom);
     if (Number.isFinite(equivV0)) {

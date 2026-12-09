@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import './App.css';
 import { categories, findCalc } from './modules/registry';
 import { componentMap } from './modules/componentMap';
@@ -9,6 +9,7 @@ import SearchBox from './components/SearchBox';
 import ThemeToggle from './components/ThemeToggle';
 import LanguageToggle from './components/LanguageToggle';
 import CalcToolbar from './components/CalcToolbar';
+import ErrorBoundary from './components/ErrorBoundary';
 import ProjectModal from './components/ProjectModal';
 import CalculationBookDrawer from './components/CalculationBookDrawer';
 import { BookOpenIcon, FolderIcon, SolarBrandIcon } from './components/Icons';
@@ -134,7 +135,9 @@ export const App = () => {
                   onToggleFavorite={() => toggleFavorite(activeCalc.id)}
                   onBack={() => handleSelect(null)}
                 />
-                <ActiveComponent />
+                <ErrorBoundary>
+                  <ActiveComponent />
+                </ErrorBoundary>
               </>
             ) : (
               <Home

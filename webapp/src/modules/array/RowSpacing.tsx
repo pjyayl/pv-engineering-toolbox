@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { CalcPage, CalcGrid, CalcKpiItem, ResultRow, ResultMessage } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import RowSpacingDiagram from '../../components/visuals/RowSpacingDiagram';

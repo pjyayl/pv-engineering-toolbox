@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { CalcPage, CalcGrid, CalcKpiItem, ResultRow, ResultMessage } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import WindDirectionDiagram from '../../components/visuals/WindDirectionDiagram';
@@ -72,9 +72,11 @@ const COPY = {
     muS: '风荷载体型系数 |μs|',
     muSHelp: '与阵列倾角、位置（边列/中间列）相关，典型 1.2～2.0',
     betaZ: '风振系数 βz',
-    loadDir: '风荷载作用工况方向',
+    loadDir: '校核工况方向（说明）',
     dirUplift: '风吸力（上掀工况，校核组件背面测试等级）',
     dirDownward: '风压力（下压工况，校核组件正面测试等级）',
+    dirHint:
+      '本模块按输入的 |μs| 校核单一工况，不随工况方向切换改变结果。风吸（上掀）与风压（下压）的体型系数符号/数值不同，需分别输入对应的 |μs| 各自校核：上掀工况取背面吸力型体系数并与背面额定荷载比较，下压工况取正面压力型体系数并与正面额定荷载比较。',
     gammaQ: '风荷载分项系数 γQ',
     gamma15: '1.5（GB 55001-2021 通用规范）',
     gamma14: '1.4（GB 50009-2012 参考）',
@@ -127,9 +129,11 @@ const COPY = {
     muS: 'Wind load shape coefficient |μs|',
     muSHelp: 'Depends on array tilt and row position (edge/middle), typically 1.2–2.0',
     betaZ: 'Wind vibration coefficient βz',
-    loadDir: 'Wind load direction',
-    dirUplift: 'Wind Uplift (Suction, check rear rating)',
-    dirDownward: 'Wind Pressure (Downward, check front rating)',
+    loadDir: 'Check condition (note)',
+    dirUplift: 'Wind uplift (suction, check rear rating)',
+    dirDownward: 'Wind pressure (downward, check front rating)',
+    dirHint:
+      'This module checks one condition using the |μs| you enter — switching the condition does not change the result. Uplift (suction) and downward pressure use different shape coefficients, so run them separately: enter the rear suction |μs| and compare with the rear rating for uplift, then the front pressure |μs| and compare with the front rating for downward pressure.',
     gammaQ: 'Wind load partial factor γQ',
     gamma15: '1.5 (GB 55001-2021)',
     gamma14: '1.4 (GB 50009-2012)',
@@ -159,16 +163,32 @@ const COPY = {
   },
 };
 
-export default function WindLoad() {
-  const { locale } = useLocale();
-  const copy = COPY[locale];
-  const { values, setValue } = useSharedValues();
-  const { state, setField, reset } = useCalcState('wind-load', DEFAULTS);
-  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, betaZ, structType, betaGz, loadDir, gammaQStr, panelArea, ratedWindPa, cpi } = state;
+export interface WindLoadParams {
+  windSpeed: number;
+  muZMode: 'auto' | 'manual';
+  terrain: TerrainCategory;
+  heightZ: number;
+  muZ: number;
+  muS: number;
+  cpi: number;
+  betaZ: number;
+  structType: 'envelope' | 'main';
+  betaGz: number;
+  gammaQStr: string;
+  panelArea: number;
+  ratedWindPa: number;
+}
+
+/**
+ * 风荷载标准值/设计值（纯函数）。
+ * 计算口径：wk = β_eff · μz · |μs| · w0 —— 本模块只做单一工况（按输入的 μs 绝对值）校核，
+ * 风吸（上掀）与风压（下压）需分别输入对应 μs 各自校核，loadDir 不参与计算。
+ */
+export function computeWindLoad(p: WindLoadParams) {
+  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, cpi, betaZ, structType, betaGz, gammaQStr, panelArea, ratedWindPa } = p;
 
   // 组件/压块/檩条属围护结构，按 GB 50009 8.1.1-2 用阵风系数 βgz；支架主体结构用风振系数 βz
   const betaEff = structType === 'envelope' ? betaGz : betaZ;
-
   const effectiveMuZ = muZMode === 'auto' ? (Number.isFinite(heightZ) && heightZ >= 0 ? computeGbMuZ(terrain, heightZ) : NaN) : muZ;
   const gammaQ = parseFloat(gammaQStr);
   const isValid =
@@ -188,31 +208,56 @@ export default function WindLoad() {
     Number.isFinite(ratedWindPa) &&
     ratedWindPa > 0;
 
-  const result = useMemo(() => {
-    if (!isValid) return null;
-    const w0 = (windSpeed * windSpeed) / 1600;
-    const wk = betaEff * effectiveMuZ * muS * w0;
-    const muSNet = muS + cpi;
-    const wkNet = betaEff * effectiveMuZ * muSNet * w0;
-    const wkPa = wk * 1000;
-    const wDesign = gammaQ * wk;
-    const wDesignPa = wDesign * 1000;
-    const force = wk * panelArea;
-    const forceDesign = wDesign * panelArea;
-    const forceKgf = (force * 1000) / 9.8;
-    const pass = wDesignPa <= ratedWindPa;
-    const marginPct = ((ratedWindPa - wDesignPa) / ratedWindPa) * 100;
-    return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct, muSNet, wkNet };
-  }, [isValid, windSpeed, effectiveMuZ, muS, betaZ, betaEff, gammaQ, panelArea, ratedWindPa, cpi]);
+  if (!isValid) return null;
+
+  const w0 = (windSpeed * windSpeed) / 1600;
+  const wk = betaEff * effectiveMuZ * muS * w0;
+  const muSNet = muS + cpi;
+  const wkNet = betaEff * effectiveMuZ * muSNet * w0;
+  const wkPa = wk * 1000;
+  const wDesign = gammaQ * wk;
+  const wDesignPa = wDesign * 1000;
+  const force = wk * panelArea;
+  const forceDesign = wDesign * panelArea;
+  const forceKgf = (force * 1000) / 9.8;
+  const pass = wDesignPa <= ratedWindPa;
+  const marginPct = ((ratedWindPa - wDesignPa) / ratedWindPa) * 100;
+  return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct, muSNet, wkNet };
+}
+
+export default function WindLoad() {
+  const { locale } = useLocale();
+  const copy = COPY[locale];
+  const { values, setValue } = useSharedValues();
+  const { state, setField, reset } = useCalcState('wind-load', DEFAULTS);
+  const { windSpeed, muZMode, terrain, heightZ, muZ, muS, betaZ, structType, betaGz, gammaQStr, panelArea, ratedWindPa, cpi } = state;
+
+  const result = useMemo(
+    () =>
+      computeWindLoad({
+        windSpeed,
+        muZMode,
+        terrain,
+        heightZ,
+        muZ,
+        muS,
+        cpi,
+        betaZ,
+        structType,
+        betaGz,
+        gammaQStr,
+        panelArea,
+        ratedWindPa,
+      }),
+    [windSpeed, muZMode, terrain, heightZ, muZ, muS, cpi, betaZ, structType, betaGz, gammaQStr, panelArea, ratedWindPa],
+  );
 
   useEffect(() => {
     setValue('designWindKpa', result && Number.isFinite(result.wk) ? result.wk : null);
   }, [result, setValue]);
 
-  const dirTag = loadDir === 'uplift' ? copy.upliftTag : copy.downTag;
-
   const kpis: CalcKpiItem[] = [
-    { label: `${copy.kpiWk} (${dirTag})`, value: result ? result.wk.toFixed(3) : '—', unit: result ? 'kN/m²' : undefined, tone: result ? 'good' : 'bad' },
+    { label: copy.kpiWk, value: result ? result.wk.toFixed(3) : '—', unit: result ? 'kN/m²' : undefined, tone: result ? 'good' : 'bad' },
     { label: copy.kpiFd, value: result ? result.forceDesign.toFixed(2) : '—', unit: result ? 'kN' : undefined },
     {
       label: copy.kpiCheck,
@@ -367,15 +412,12 @@ export default function WindLoad() {
                 rangeHint={{ min: 1.0, max: 2.0, message: locale === 'en' ? 'Wind vibration coefficient βz is typically 1.0–2.0' : '风振系数 βz 通常在 1.0～2.0 之间' }}
               />
             )}
-            <SelectField
-              label={copy.loadDir}
-              value={loadDir}
-              onChange={(v) => setField('loadDir', v as 'uplift' | 'downward')}
-              options={[
-                { value: 'uplift', label: copy.dirUplift },
-                { value: 'downward', label: copy.dirDownward },
-              ]}
-            />
+            <div className="field">
+              <div className="field-label">
+                <span>{copy.loadDir}</span>
+              </div>
+              <div className="field-help">{copy.dirHint}</div>
+            </div>
             <SelectField
               label={copy.gammaQ}
               value={gammaQStr}
@@ -432,7 +474,7 @@ export default function WindLoad() {
               <ResultRow label={copy.w0} value={result.w0.toFixed(4)} unit="kN/m²" />
               <ResultRow label={copy.muSNet} value={result.muSNet.toFixed(2)} />
               <ResultRow label={copy.wkNet} value={Math.abs(result.wkNet).toFixed(4)} unit="kN/m²" tone={result.wkNet < 0 ? 'warn' : 'default'} />
-              <ResultRow label={`${copy.wk} (${dirTag})`} value={result.wk.toFixed(4)} unit="kN/m²" tone="good" />
+              <ResultRow label={copy.wk} value={result.wk.toFixed(4)} unit="kN/m²" tone="good" />
               <ResultRow label={copy.wkPa} value={result.wkPa.toFixed(0)} unit="Pa" />
               <ResultRow label={copy.wDesign} value={`${result.wDesign.toFixed(4)} (${result.wDesignPa.toFixed(0)} Pa)`} unit="kN/m²" />
               <ResultRow label={copy.force} value={`${result.force.toFixed(3)} (${result.forceKgf.toFixed(1)} kgf)`} unit="kN" tone="good" />

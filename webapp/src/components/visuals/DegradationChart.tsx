@@ -1,4 +1,3 @@
-import React from 'react';
 
 export interface DegradationChartProps {
   points: { year: number; power: number; ratio: number }[];

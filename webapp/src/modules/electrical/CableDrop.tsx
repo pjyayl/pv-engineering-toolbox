@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField } from '../../components/fields';
 import CableDropChart from '../../components/visuals/CableDropChart';
@@ -128,6 +128,7 @@ const COPY = {
     thermalOk: '热稳定判定',
     thermalPass: '满足',
     thermalFail: '截面不足',
+    thermalRecMsg: (s: string, runs: string) => `热稳定截面不足：按 Ik、t 与热稳定系数 k 反算，建议至少采用 ${runs} 根并联 × ≥${s} mm² 的电缆（或缩短保护动作时间）。`,
     title: '电缆压降与载流量校核',
     description:
       '估算直流二线制、单相交流或三相交流线路的电压降百分比、线损功率、年损耗电量与目标压降下的最大允许敷设长度 L_max，支持并列拼数与载流量环境修正系数校核（交流按纯电阻简化）。',
@@ -199,6 +200,8 @@ const COPY = {
     thermalOk: 'Thermal check',
     thermalPass: 'Pass',
     thermalFail: 'Section too small',
+    thermalRecMsg: (s: string, runs: string) =>
+      `Thermal section insufficient: per Ik, t and k, use at least ${runs} parallel run(s) × ≥${s} mm² (or reduce the clearing time).`,
     title: 'Cable Voltage Drop & Ampacity Check',
     description:
       'Estimates voltage drop %, power loss, annual energy loss and max allowable cable length L_max for DC two-wire, 1-phase AC or 3-phase AC circuits, with parallel run count and ampacity derating factor.',
@@ -264,6 +267,128 @@ const COPY = {
   },
 };
 
+export interface CableDropParams {
+  system: 'dc' | 'ac' | 'ac1';
+  material: 'copper' | 'aluminum';
+  current: number;
+  length: number;
+  section: number;
+  voltage: number;
+  cosPhi: number;
+  ampacityLimit: number;
+  derateFactor: number;
+  parallelRuns: number;
+  targetDropPct: string;
+  fullLoadHours: number;
+  ikKa: number;
+  tSec: number;
+  thermalK: number;
+}
+
+/**
+ * 电缆压降 / 载流量 / 热稳定校核（纯函数）。
+ * 注意：IEC 体系综合修正系数 k_derate 恒 ≤ 1（温度、敷设、并列只减不增），
+ * 上界按 1.0 校验，避免 >1 时把不安全截面放行。
+ */
+export function computeCableDrop(p: CableDropParams) {
+  const { system, material, current, length, section, voltage, cosPhi, ampacityLimit, derateFactor, parallelRuns, targetDropPct, fullLoadHours, ikKa, tSec, thermalK } = p;
+
+  const targetPct = parseFloat(targetDropPct);
+  const valid =
+    Number.isFinite(current) &&
+    Number.isFinite(length) &&
+    Number.isFinite(section) &&
+    Number.isFinite(voltage) &&
+    Number.isFinite(ampacityLimit) &&
+    Number.isFinite(derateFactor) &&
+    Number.isFinite(parallelRuns) &&
+    Number.isFinite(fullLoadHours) &&
+    Number.isFinite(targetPct) &&
+    current >= 0 &&
+    length >= 0 &&
+    section > 0 &&
+    voltage > 0 &&
+    ampacityLimit > 0 &&
+    derateFactor > 0 &&
+    derateFactor <= 1 &&
+    Number.isInteger(parallelRuns) &&
+    parallelRuns >= 1 &&
+    fullLoadHours >= 0 &&
+    targetPct > 0 &&
+    Number.isFinite(tSec) &&
+    tSec > 0 &&
+    Number.isFinite(thermalK) &&
+    thermalK > 0 &&
+    Number.isFinite(ikKa) &&
+    ikKa >= 0 &&
+    (system === 'dc' || (Number.isFinite(cosPhi) && cosPhi > 0 && cosPhi <= 1));
+
+  if (!valid) {
+    return { valid: false as const };
+  }
+
+  const rho = RESISTIVITY[material] ?? RESISTIVITY.copper;
+  const dropFactor = system === 'dc' ? 2 : system === 'ac1' ? 2 * cosPhi : Math.sqrt(3) * cosPhi;
+  const effectiveSection = section * parallelRuns;
+  const effectiveAmpacity = ampacityLimit * derateFactor * parallelRuns;
+
+  const dU = (dropFactor * current * length * rho) / effectiveSection;
+  const dUPercent = (dU / voltage) * 100;
+
+  const lineCount = system === 'ac' ? 3 : 2;
+  const powerLossW = lineCount * current * current * ((rho * length) / effectiveSection);
+  const systemPowerW =
+    system === 'dc' ? voltage * current : system === 'ac1' ? voltage * current * cosPhi : Math.sqrt(3) * voltage * current * cosPhi;
+  const powerLossPct = systemPowerW > 0 ? (powerLossW / systemPowerW) * 100 : 0;
+  const annualLossKwh = (powerLossW * fullLoadHours) / 1000;
+
+  const allowedDU = voltage * (targetPct / 100);
+  const minSectionPerRun = allowedDU > 0 ? (dropFactor * current * length * rho) / (allowedDU * parallelRuns) : 0;
+  const recommendedSection =
+    minSectionPerRun === 0 ? STANDARD_SECTIONS[0] : (STANDARD_SECTIONS.find((s) => s >= minSectionPerRun) ?? null);
+  const maxLengthM = current > 0 ? (allowedDU * effectiveSection) / (dropFactor * current * rho) : null;
+  const ampacityOk = current <= effectiveAmpacity;
+  const sMinThermal = ikKa > 0 ? (ikKa * 1000 * Math.sqrt(tSec)) / thermalK : null;
+  const thermalOk = sMinThermal === null ? null : effectiveSection >= sMinThermal;
+  // 热稳定不满足时给出建议截面（同级并联数下第一个满足 sEff ≥ S_min 的标准截面）
+  const thermalRecSection =
+    sMinThermal === null || thermalOk
+      ? null
+      : (STANDARD_SECTIONS.find((s) => s * parallelRuns >= sMinThermal) ?? null);
+
+  const idx = STANDARD_SECTIONS.findIndex((s) => s >= section);
+  const center = idx >= 0 ? idx : STANDARD_SECTIONS.length - 1;
+  const start = Math.max(0, Math.min(STANDARD_SECTIONS.length - 5, center - 2));
+  const slice = STANDARD_SECTIONS.slice(start, start + 5);
+  const candidateSections = slice.some((s) => Math.abs(s - section) < 0.01)
+    ? slice
+    : [...slice.slice(0, 4), section].sort((a, b) => a - b);
+  const candidates = candidateSections.map((s) => ({
+    section: s,
+    dropPct: ((dropFactor * current * length * rho) / (s * parallelRuns) / voltage) * 100,
+    active: Math.abs(s - section) < 0.01,
+  }));
+
+  return {
+    valid: true as const,
+    dU,
+    dUPercent,
+    effectiveAmpacity,
+    maxLengthM,
+    powerLossW,
+    powerLossPct,
+    annualLossKwh,
+    minSectionPerRun,
+    recommendedSection,
+    ampacityOk,
+    targetPct,
+    candidates,
+    sMinThermal,
+    thermalOk,
+    thermalRecSection,
+  };
+}
+
 export default function CableDrop() {
   const { locale } = useLocale();
   const copy = COPY[locale];
@@ -305,90 +430,27 @@ export default function CableDrop() {
     }));
   };
 
-  const result = useMemo(() => {
-    const targetPct = parseFloat(targetDropPct);
-    const valid =
-      Number.isFinite(current) &&
-      Number.isFinite(length) &&
-      Number.isFinite(section) &&
-      Number.isFinite(voltage) &&
-      Number.isFinite(ampacityLimit) &&
-      Number.isFinite(derateFactor) &&
-      Number.isFinite(parallelRuns) &&
-      Number.isFinite(fullLoadHours) &&
-      Number.isFinite(targetPct) &&
-      current >= 0 &&
-      length >= 0 &&
-      section > 0 &&
-      voltage > 0 &&
-      ampacityLimit > 0 &&
-      derateFactor > 0 &&
-      derateFactor <= 1.5 &&
-      Number.isInteger(parallelRuns) &&
-      parallelRuns >= 1 &&
-      fullLoadHours >= 0 &&
-      targetPct > 0 &&
-      (system === 'dc' || (Number.isFinite(cosPhi) && cosPhi > 0 && cosPhi <= 1));
-
-    if (!valid) {
-      return { valid: false as const };
-    }
-
-    const rho = RESISTIVITY[material] ?? RESISTIVITY.copper;
-    const dropFactor = system === 'dc' ? 2 : system === 'ac1' ? 2 * cosPhi : Math.sqrt(3) * cosPhi;
-    const effectiveSection = section * parallelRuns;
-    const effectiveAmpacity = ampacityLimit * derateFactor * parallelRuns;
-
-    const dU = (dropFactor * current * length * rho) / effectiveSection;
-    const dUPercent = (dU / voltage) * 100;
-
-    const lineCount = system === 'ac' ? 3 : 2;
-    const powerLossW = lineCount * current * current * ((rho * length) / effectiveSection);
-    const systemPowerW =
-      system === 'dc' ? voltage * current : system === 'ac1' ? voltage * current * cosPhi : Math.sqrt(3) * voltage * current * cosPhi;
-    const powerLossPct = systemPowerW > 0 ? (powerLossW / systemPowerW) * 100 : 0;
-    const annualLossKwh = (powerLossW * fullLoadHours) / 1000;
-
-    const allowedDU = voltage * (targetPct / 100);
-    const minSectionPerRun = allowedDU > 0 ? (dropFactor * current * length * rho) / (allowedDU * parallelRuns) : 0;
-    const recommendedSection =
-      minSectionPerRun === 0 ? STANDARD_SECTIONS[0] : (STANDARD_SECTIONS.find((s) => s >= minSectionPerRun) ?? null);
-    const maxLengthM = current > 0 ? (allowedDU * effectiveSection) / (dropFactor * current * rho) : null;
-    const ampacityOk = current <= effectiveAmpacity;
-    const sMinThermal = ikKa > 0 ? (ikKa * 1000 * Math.sqrt(tSec)) / thermalK : null;
-    const thermalOk = sMinThermal === null ? null : effectiveSection >= sMinThermal;
-
-    const idx = STANDARD_SECTIONS.findIndex((s) => s >= section);
-    const center = idx >= 0 ? idx : STANDARD_SECTIONS.length - 1;
-    const start = Math.max(0, Math.min(STANDARD_SECTIONS.length - 5, center - 2));
-    const slice = STANDARD_SECTIONS.slice(start, start + 5);
-    const candidateSections = slice.some((s) => Math.abs(s - section) < 0.01)
-      ? slice
-      : [...slice.slice(0, 4), section].sort((a, b) => a - b);
-    const candidates = candidateSections.map((s) => ({
-      section: s,
-      dropPct: ((dropFactor * current * length * rho) / (s * parallelRuns) / voltage) * 100,
-      active: Math.abs(s - section) < 0.01,
-    }));
-
-    return {
-      valid: true as const,
-      dU,
-      dUPercent,
-      effectiveAmpacity,
-      maxLengthM,
-      powerLossW,
-      powerLossPct,
-      annualLossKwh,
-      minSectionPerRun,
-      recommendedSection,
-      ampacityOk,
-      targetPct,
-      candidates,
-      sMinThermal,
-      thermalOk,
-    };
-  }, [system, material, current, length, section, voltage, cosPhi, ampacityLimit, derateFactor, parallelRuns, targetDropPct, fullLoadHours, ikKa, tSec, thermalK]);
+  const result = useMemo(
+    () =>
+      computeCableDrop({
+        system,
+        material,
+        current,
+        length,
+        section,
+        voltage,
+        cosPhi,
+        ampacityLimit,
+        derateFactor,
+        parallelRuns,
+        targetDropPct,
+        fullLoadHours,
+        ikKa,
+        tSec,
+        thermalK,
+      }),
+    [system, material, current, length, section, voltage, cosPhi, ampacityLimit, derateFactor, parallelRuns, targetDropPct, fullLoadHours, ikKa, tSec, thermalK],
+  );
 
   const dropTone: 'default' | 'good' | 'warn' | 'bad' = !result.valid
     ? 'default'
@@ -541,7 +603,7 @@ export default function CableDrop() {
               onChange={(v) => setField('derateFactor', v)}
               step={0.05}
               min={0.2}
-              max={1.5}
+              max={1}
               rangeHint={{ min: 0.5, max: 1.0, message: copy.derateWarn }}
             />
             <SelectField
@@ -645,6 +707,9 @@ export default function CableDrop() {
                   value={result.thermalOk ? copy.thermalPass : copy.thermalFail}
                   tone={result.thermalOk ? 'good' : 'bad'}
                 />
+              ) : null}
+              {result.thermalOk === false && result.thermalRecSection !== null ? (
+                <ResultMessage tone="warn">{copy.thermalRecMsg(String(result.thermalRecSection), String(parallelRuns))}</ResultMessage>
               ) : null}
               <ResultRow label={copy.effectiveAmpacity} value={result.effectiveAmpacity.toFixed(1)} unit="A" />
               <ResultRow

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField } from '../../components/fields';
 import UtilizationBarGroup from '../../components/visuals/UtilizationBarGroup';
@@ -130,13 +130,22 @@ const COPY = {
   },
 };
 
-export default function BatteryCapacity() {
-  const { locale } = useLocale();
-  const copy = COPY[locale];
-  const { state, setField, setState, reset } = useCalcState('battery-capacity', DEFAULTS);
-  const { dailyLoad, autonomyDays, batteryType, customDod, systemVoltage, efficiency, tempDerating, peakLoadW, blockVoltage, blockAh } = state;
+export interface BatteryCapacityParams {
+  dailyLoad: number;
+  autonomyDays: number;
+  batteryType: string;
+  customDod: number;
+  systemVoltage: number;
+  efficiency: number;
+  tempDerating: number;
+  peakLoadW: number;
+  blockVoltage: number;
+  blockAh: number;
+}
 
-  const result = useMemo(() => {
+/** 离网蓄电池容量（纯函数）：C_Ah = E·N / (DoD · U · η · T) */
+export function computeBatteryCapacity(params: BatteryCapacityParams) {
+  const { dailyLoad, autonomyDays, batteryType, customDod, systemVoltage, efficiency, tempDerating, peakLoadW, blockVoltage, blockAh } = params;
     const dod = batteryType === 'custom' ? customDod : (DOD_PRESETS[batteryType] ?? 0.8);
     const valid =
       Number.isFinite(dailyLoad) &&
@@ -195,7 +204,30 @@ export default function BatteryCapacity() {
       estWeightKg,
       safeContPowerKw,
     };
-  }, [dailyLoad, autonomyDays, batteryType, customDod, systemVoltage, efficiency, tempDerating, peakLoadW, blockVoltage, blockAh]);
+}
+
+export default function BatteryCapacity() {
+  const { locale } = useLocale();
+  const copy = COPY[locale];
+  const { state, setField, setState, reset } = useCalcState('battery-capacity', DEFAULTS);
+  const { dailyLoad, autonomyDays, batteryType, customDod, systemVoltage, efficiency, tempDerating, peakLoadW, blockVoltage, blockAh } = state;
+
+  const result = useMemo(
+    () =>
+      computeBatteryCapacity({
+        dailyLoad,
+        autonomyDays,
+        batteryType,
+        customDod,
+        systemVoltage,
+        efficiency,
+        tempDerating,
+        peakLoadW,
+        blockVoltage,
+        blockAh,
+      }),
+    [dailyLoad, autonomyDays, batteryType, customDod, systemVoltage, efficiency, tempDerating, peakLoadW, blockVoltage, blockAh],
+  );
 
   const kpis: CalcKpiItem[] = result
     ? [

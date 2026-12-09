@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import UtilizationBarGroup from '../../components/visuals/UtilizationBarGroup';
@@ -245,6 +245,7 @@ export default function TransformerSizing() {
       Number.isFinite(vVolt) &&
       Number.isFinite(energizedHours) &&
       Number.isFinite(loadLossHours) &&
+      Number.isFinite(electricityPrice) &&
       (!enableCompensation || (Number.isFinite(targetCosPhi) && targetCosPhi > 0 && targetCosPhi <= 1)) &&
       activePower >= 0 &&
       cosPhi > 0 &&
@@ -254,7 +255,8 @@ export default function TransformerSizing() {
       margin >= 1 &&
       vVolt > 0 &&
       energizedHours >= 0 &&
-      loadLossHours >= 0;
+      loadLossHours >= 0 &&
+      electricityPrice >= 0;
 
     if (!valid) {
       return { valid: false as const };
@@ -276,7 +278,9 @@ export default function TransformerSizing() {
     const actualLoadingRate = (apparentPower / recommended) * 100;
     const overloadLoadingRate = (overloadS / recommended) * 100;
     const designLoadingRate = (designS / recommended) * 100;
-    const spareCapacity = recommended - apparentPower;
+    // 剩余可用视在裕量：按变压器实际需承载的过载工况容量扣除（而非仅扣工作容量），
+    // 否则会把「过载能力」误算成可用余量。
+    const spareCapacity = recommended - overloadS;
     const ratedCurrent = (recommended * 1000) / (Math.sqrt(3) * vVolt);
     const loadCurrent = (apparentPower * 1000) / (Math.sqrt(3) * vVolt);
 

@@ -1,4 +1,3 @@
-import React from 'react';
 import { ThemeMode } from '../styles/theme';
 import { useLocale } from '../i18n/LocaleContext';
 import { MoonIcon, SunIcon } from './Icons';

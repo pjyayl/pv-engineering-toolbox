@@ -27,6 +27,8 @@ export default function ProjectModal({
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  /** 删除项目需二次确认：先点垃圾桶进入待确认态，再点「确认删除」才真正删除 */
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
@@ -168,6 +170,32 @@ export default function ProjectModal({
                         <span className="project-meta">{t.projectSavedCalcsCount(savedCount)}</span>
                       </button>
                       <div className="project-row-actions">
+                        {pendingDeleteId === p.id ? (
+                          <>
+                            <span className="project-delete-hint" role="alert">
+                              {t.projectDeleteConfirmHint(p.name)}
+                            </span>
+                            <button
+                              type="button"
+                              className="preset-btn preset-btn-danger"
+                              onClick={() => {
+                                setPendingDeleteId(null);
+                                if (!deleteProject(p.id)) {
+                                  showToast(t.projectDeleteMinWarn, 'warn');
+                                } else {
+                                  showToast(t.projectDeletedToast, 'default');
+                                }
+                              }}
+                            >
+                              <TrashIcon size={12} />
+                              <span>{t.projectDeleteConfirmBtn}</span>
+                            </button>
+                            <button type="button" className="preset-btn" onClick={() => setPendingDeleteId(null)}>
+                              {t.projectCancelBtn}
+                            </button>
+                          </>
+                        ) : (
+                          <>
                         <button
                           type="button"
                           className="icon-ghost-btn"
@@ -194,16 +222,12 @@ export default function ProjectModal({
                           className="icon-ghost-btn icon-ghost-danger"
                           title={t.projectDeleteBtn}
                           aria-label={t.projectDeleteBtn}
-                          onClick={() => {
-                            if (!deleteProject(p.id)) {
-                              showToast(t.projectDeleteMinWarn, 'warn');
-                            } else {
-                              showToast(t.projectDeletedToast, 'default');
-                            }
-                          }}
+                          onClick={() => setPendingDeleteId(p.id)}
                         >
                           <TrashIcon size={13} />
                         </button>
+                          </>
+                        )}
                       </div>
                     </>
                   )}

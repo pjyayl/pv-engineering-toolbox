@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useCalculationBook } from '../state/CalculationBookProvider';
 import { useProjects } from '../state/ProjectProvider';
 import { useLocale, localizedTitle } from '../i18n/LocaleContext';
@@ -39,6 +39,8 @@ export default function CalculationBookDrawer({
   const { showToast } = useToast();
   const { activeProject } = useProjects();
   const { entries, removeEntry, moveEntry, updateNote, clearProjectEntries } = useCalculationBook();
+  /** 清空计算书需二次确认（误触不可恢复） */
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -168,18 +170,35 @@ export default function CalculationBookDrawer({
                 <PrintIcon size={12} />
                 <span>{t.calcBookPrintPdf}</span>
               </button>
-              {entries.length > 0 ? (
+              {entries.length > 0 && !confirmClear ? (
                 <button
                   type="button"
                   className="preset-btn preset-btn-danger"
-                  onClick={() => {
-                    clearProjectEntries();
-                    showToast(t.calcBookClearedToast, 'default');
-                  }}
+                  onClick={() => setConfirmClear(true)}
                 >
                   <TrashIcon size={12} />
                   <span>{t.calcBookClearAll}</span>
                 </button>
+              ) : null}
+              {entries.length > 0 && confirmClear ? (
+                <>
+                  <span className="drawer-confirm-hint" role="alert">{t.calcBookClearConfirmHint(entries.length)}</span>
+                  <button
+                    type="button"
+                    className="preset-btn preset-btn-danger"
+                    onClick={() => {
+                      clearProjectEntries();
+                      setConfirmClear(false);
+                      showToast(t.calcBookClearedToast, 'default');
+                    }}
+                  >
+                    <TrashIcon size={12} />
+                    <span>{t.calcBookClearConfirmBtn}</span>
+                  </button>
+                  <button type="button" className="preset-btn" onClick={() => setConfirmClear(false)}>
+                    {t.projectCancelBtn}
+                  </button>
+                </>
               ) : null}
             </div>
 

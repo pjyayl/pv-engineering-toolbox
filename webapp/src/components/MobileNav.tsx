@@ -1,4 +1,3 @@
-import React from 'react';
 import { CategoryMeta } from '../types';
 import { findCalc } from '../modules/registry';
 import { useLocale, localizedTitle } from '../i18n/LocaleContext';

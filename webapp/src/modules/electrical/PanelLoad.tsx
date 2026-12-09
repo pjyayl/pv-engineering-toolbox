@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField, PullValueButton } from '../../components/fields';
 import UtilizationBarGroup from '../../components/visuals/UtilizationBarGroup';
@@ -334,8 +334,9 @@ export default function PanelLoad() {
             : stdBreaker <= 800
               ? `36–50 kA${icuNote}`
               : `50–85 kA${icuNote}`;
-    const targetIz = stdBreaker !== null ? stdBreaker : breakerCalc;
-    const cableRef = matchCableRef(targetIz, ampacityK);
+    // 电缆按负载电流（计入降容）选型，再校验 Ib ≤ In ≤ Iz。
+    // 不能以断路器额定反查电缆再与自身比较 —— 那样自从构造上恒为真，永远显示“配合通过”。
+    const cableRef = matchCableRef(current, ampacityK);
     const coordOk = stdBreaker !== null && current <= stdBreaker && stdBreaker <= cableRef.izAmp;
 
     return {

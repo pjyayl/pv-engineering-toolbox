@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, SelectField } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -16,6 +16,9 @@ const REQUIRED_RATIO: Record<string, number> = {
   'mcb-mcb': 2.0,
   'mcb-mccb': 2.0,
 };
+
+/** gG 熔断器约定熔断电流系数 I2/In（IEC 60269-1: 1.6 In 内不熔断、1.9 In 内熔断） */
+const FUSE_FACTOR = 1.6;
 
 /** 常用标准额定电流序列（A） */
 const STANDARD = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600];
@@ -47,7 +50,7 @@ const COPY = {
     upIn: '上级额定电流 In1',
     downIn: '下级额定电流 In2',
     upMult: '上级瞬动整定倍数',
-    upMultHelp: 'MCCB 常见 10 In（可调 6～12），MCB 按 B/C/D 型取 3/5/10',
+    upMultHelp: 'MCCB 常见 10 In（可调 6～12），MCB 按 B/C/D 型取 3/5/10；熔断器不按瞬动倍数，而按熔断系数 1.6 In 判断',
     downMult: '下级瞬动整定倍数',
     ikLocal: '下级出口预期短路电流',
     ikLocalHelp: '用于判断上级瞬动是否越级（电流选择性）',
@@ -56,7 +59,8 @@ const COPY = {
     verdict: '选择性判定',
     pass: '满足选择性',
     fail: '不满足选择性（有越级跳闸风险）',
-    upTrip: '上级瞬动电流',
+    upTrip: '上级瞬动/熔断电流',
+    downTrip: '下级瞬动电流',
     timeSel: '电流选择性（上级瞬动 vs 下级出口 Ik）',
     timeSelOk: '成立：上级瞬动值高于下级出口短路电流',
     timeSelBad: '不成立：短路时上级可能先跳闸',
@@ -87,7 +91,7 @@ const COPY = {
     upIn: 'Upstream rating In1',
     downIn: 'Downstream rating In2',
     upMult: 'Upstream instantaneous multiple',
-    upMultHelp: 'MCCB typically 10 In (6–12 adjustable); MCB B/C/D = 3/5/10',
+    upMultHelp: 'MCCB typically 10 In (6–12 adjustable); MCB B/C/D = 3/5/10; fuses use the 1.6 In fusing factor, not an instantaneous multiple',
     downMult: 'Downstream instantaneous multiple',
     ikLocal: 'Prospective fault current at downstream',
     ikLocalHelp: 'Used to check whether the upstream instantaneous trips out of selectivity',
@@ -96,7 +100,8 @@ const COPY = {
     verdict: 'Discrimination',
     pass: 'Discrimination OK',
     fail: 'No discrimination (upstream may trip first)',
-    upTrip: 'Upstream instantaneous current',
+    upTrip: 'Upstream instantaneous / fusing current',
+    downTrip: 'Downstream instantaneous current',
     timeSel: 'Current discrimination (upstream inst. vs downstream Ik)',
     timeSelOk: 'OK: upstream instantaneous is above the downstream fault current',
     timeSelBad: 'Not OK: upstream may trip first',
@@ -132,12 +137,15 @@ export default function ProtectionCoordination() {
     const req = REQUIRED_RATIO[key] ?? 2.0;
     const ratio = upIn / downIn;
     const ok = ratio >= req - 1e-9;
-    const upTripKa = (upIn * upMult) / 1000;
+    // 熔断器按熔断系数（gG 约 1.6 In 约定熔断电流）判断电流选择性；
+    // 断路器才用“瞬动整定倍数 × In”。
+    const upTripKa = upType === 'fuse' ? (upIn * FUSE_FACTOR) / 1000 : (upIn * upMult) / 1000;
+    const downTripKa = (downIn * downMult) / 1000;
     const currentSel = upTripKa >= ikLocalKa;
     const recUp = nextStandard(downIn * req);
 
-    return { valid: true as const, req, ratio, ok, upTripKa, currentSel, recUp };
-  }, [upType, upIn, downType, downIn, upMult, ikLocalKa]);
+    return { valid: true as const, req, ratio, ok, upTripKa, downTripKa, currentSel, recUp };
+  }, [upType, upIn, downType, downIn, upMult, downMult, ikLocalKa]);
 
   const typeOptions = [
     { value: 'fuse', label: copy.fuse },
@@ -225,6 +233,7 @@ export default function ProtectionCoordination() {
               <ResultRow label={copy.reqRatio} value={result.req.toFixed(1)} unit={copy.ratioUnit} />
               <ResultRow label={copy.verdict} value={result.ok ? copy.pass : copy.fail} tone={result.ok ? 'good' : 'bad'} />
               <ResultRow label={copy.upTrip} value={result.upTripKa.toFixed(2)} unit="kA" />
+              <ResultRow label={copy.downTrip} value={result.downTripKa.toFixed(2)} unit="kA" />
               <ResultRow
                 label={copy.timeSel}
                 value={result.currentSel ? copy.timeSelOk : copy.timeSelBad}

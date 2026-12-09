@@ -245,7 +245,7 @@ The whole chain takes about ten minutes, against a full rebuild in Excel.
 
 ## Implementation
 
-- **Front end**: React 19 + TypeScript + Vite, no UI framework — all styling is hand-written CSS (~3000 lines)
+- **Front end**: React 18 + TypeScript + Vite, no UI framework — all styling is hand-written CSS (~3000 lines)
 - **Architecture**: registry pattern. Adding a calculator takes three edits: `modules/<category>/Xxx.tsx`, one entry in `registry.ts`, one mapping in `componentMap.tsx`. Layout code does not change
 - **Single-file export**: a custom build script inlines all JS and CSS into one HTML file (~870 KB) with zero external requests
 - **Desktop shell**: C++ / Win32 + WebView2, assets compiled into the executable (~1.06 MB), loaded from memory at startup

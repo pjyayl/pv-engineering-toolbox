@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -140,27 +140,23 @@ function solveIrr(cashflows: number[]): number | null {
   return (lo + hi) / 2;
 }
 
-export default function CashflowIrr() {
-  const { locale } = useLocale();
-  const copy = COPY[locale];
-  const u = UNITS[locale];
-  const { state, setField, reset } = useCalcState('cashflow-irr', DEFAULTS);
-  const { values } = useSharedValues();
-  const {
-    capacityKwp,
-    unitCostPerW,
-    yieldPerKwp,
-    selfUseRatio,
-    selfUseTariff,
-    exportTariff,
-    omPerKwpYear,
-    firstYearDeg,
-    annualDeg,
-    lifetimeYears,
-    discountRate,
-  } = state;
+export interface CashflowParams {
+  capacityKwp: number;
+  unitCostPerW: number;
+  yieldPerKwp: number;
+  selfUseRatio: number;
+  selfUseTariff: number;
+  exportTariff: number;
+  omPerKwpYear: number;
+  firstYearDeg: number;
+  annualDeg: number;
+  lifetimeYears: number;
+  discountRate: number;
+}
 
-  const result = useMemo(() => {
+/** 逐年现金流 / NPV / IRR / LCOE（纯函数） */
+export function computeCashflow(p: CashflowParams) {
+  const { capacityKwp, unitCostPerW, yieldPerKwp, selfUseRatio, selfUseTariff, exportTariff, omPerKwpYear, firstYearDeg, annualDeg, lifetimeYears, discountRate } = p;
     const valid =
       Number.isFinite(capacityKwp) &&
       capacityKwp > 0 &&
@@ -227,7 +223,45 @@ export default function CashflowIrr() {
       level,
       years,
     };
-  }, [capacityKwp, unitCostPerW, yieldPerKwp, selfUseRatio, selfUseTariff, exportTariff, omPerKwpYear, firstYearDeg, annualDeg, lifetimeYears, discountRate]);
+}
+
+export default function CashflowIrr() {
+  const { locale } = useLocale();
+  const copy = COPY[locale];
+  const u = UNITS[locale];
+  const { state, setField, reset } = useCalcState('cashflow-irr', DEFAULTS);
+  const { values } = useSharedValues();
+  const {
+    capacityKwp,
+    unitCostPerW,
+    yieldPerKwp,
+    selfUseRatio,
+    selfUseTariff,
+    exportTariff,
+    omPerKwpYear,
+    firstYearDeg,
+    annualDeg,
+    lifetimeYears,
+    discountRate,
+  } = state;
+
+  const result = useMemo(
+    () =>
+      computeCashflow({
+        capacityKwp,
+        unitCostPerW,
+        yieldPerKwp,
+        selfUseRatio,
+        selfUseTariff,
+        exportTariff,
+        omPerKwpYear,
+        firstYearDeg,
+        annualDeg,
+        lifetimeYears,
+        discountRate,
+      }),
+    [capacityKwp, unitCostPerW, yieldPerKwp, selfUseRatio, selfUseTariff, exportTariff, omPerKwpYear, firstYearDeg, annualDeg, lifetimeYears, discountRate],
+  );
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -240,9 +274,9 @@ export default function CashflowIrr() {
         {
           label: copy.kpiPayback,
           value: result.payback !== null ? result.payback.toFixed(1) : copy.noPayback,
-          unit: result.payback !== null ? '年' : undefined,
+          unit: result.payback !== null ? (locale === 'zh' ? '年' : 'yr') : undefined,
         },
-        { label: copy.kpiLcoe, value: result.lcoe.toFixed(3), unit: '元/kWh' },
+        { label: copy.kpiLcoe, value: result.lcoe.toFixed(3), unit: locale === 'zh' ? '元/kWh' : 'CNY/kWh' },
       ]
     : undefined;
 
@@ -396,7 +430,7 @@ export default function CashflowIrr() {
               <ResultRow
                 label={copy.paybackDyn}
                 value={result.paybackDyn !== null ? result.paybackDyn.toFixed(1) : copy.noPayback}
-                unit={result.paybackDyn !== null ? '年' : undefined}
+                unit={result.paybackDyn !== null ? (locale === 'zh' ? '年' : 'yr') : undefined}
               />
               <ResultRow label={copy.npv} value={Math.round(result.npv).toLocaleString()} unit={u.yuan} tone={result.npv >= 0 ? 'good' : 'bad'} />
               <ResultRow

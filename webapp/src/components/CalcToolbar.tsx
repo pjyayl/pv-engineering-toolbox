@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { FlatCalc } from '../modules/registry';
 import { useLocale, localizedTitle } from '../i18n/LocaleContext';
 import { useCalculationBook, CalculationBookItem } from '../state/CalculationBookProvider';
+import { formulaSpecs } from '../modules/formulaSpecs';
 import { useToast } from '../hooks/useToast';
 import FormulaModal from './FormulaModal';
 import { ArrowLeftIcon, BookOpenIcon, FormulaIcon, PrintIcon, StarIcon } from './Icons';
@@ -105,6 +106,8 @@ export default function CalcToolbar({
   const { addEntry } = useCalculationBook();
   const { showToast } = useToast();
   const [formulaOpen, setFormulaOpen] = useState(false);
+  // 没有公式说明时把入口置灰，避免点开一个只有标题栏的空弹窗
+  const hasSpec = Boolean(formulaSpecs[calc.id]);
 
   const handleAddToBook = () => {
     const snap = snapshotActiveCalc();
@@ -138,7 +141,8 @@ export default function CalcToolbar({
             type="button"
             className="calc-toolbar-export"
             onClick={() => setFormulaOpen(true)}
-            title={t.formulaBtnTitle}
+            title={hasSpec ? t.formulaBtnTitle : t.formulaMissing}
+            disabled={!hasSpec}
           >
             <FormulaIcon size={13} />
             <span>{t.formulaBtnLabel}</span>
