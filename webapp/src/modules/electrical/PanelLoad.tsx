@@ -253,8 +253,11 @@ export default function PanelLoad() {
   };
 
   const result = useMemo(() => {
+    // K 与 Ik 也必须校验：K≤0 会算出负 Iz、Ik<0 会显示"≥ 负数 kA"，都不能直达计算
     const commonValid =
-      Number.isFinite(voltage) && Number.isFinite(marginFactor) && voltage > 0 && marginFactor >= 1;
+      Number.isFinite(voltage) && Number.isFinite(marginFactor) &&
+      Number.isFinite(ampacityK) && Number.isFinite(ikKa) &&
+      voltage > 0 && marginFactor >= 1 && ampacityK > 0 && ampacityK <= 1.2 && ikKa >= 0;
 
     if (!commonValid) {
       return { valid: false as const };

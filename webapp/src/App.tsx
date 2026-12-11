@@ -15,6 +15,7 @@ import CalculationBookDrawer from './components/CalculationBookDrawer';
 import { BookOpenIcon, FolderIcon, SolarBrandIcon } from './components/Icons';
 import { useTheme } from './hooks/useTheme';
 import { useFavorites } from './hooks/useFavorites';
+import { useToast } from './hooks/useToast';
 import { useLocale } from './i18n/LocaleContext';
 import { useProjects } from './state/ProjectProvider';
 import { useCalculationBook } from './state/CalculationBookProvider';
@@ -27,6 +28,20 @@ export const App = () => {
   const { theme, toggleTheme } = useTheme();
   const { favorites, isFavorite, toggleFavorite, recents, pushRecent } = useFavorites();
   const { t } = useLocale();
+  const { showToast } = useToast();
+
+  // 存储写失败（配额满）统一提示：同一分钟内只报一次，避免连续输入时 Toast 刷屏
+  useEffect(() => {
+    let lastWarnAt = 0;
+    const handler = () => {
+      const now = Date.now();
+      if (now - lastWarnAt < 60_000) return;
+      lastWarnAt = now;
+      showToast(t.storageWriteFailedToast, 'warn');
+    };
+    window.addEventListener('pv-toolbox:storage-write-error', handler);
+    return () => window.removeEventListener('pv-toolbox:storage-write-error', handler);
+  }, [showToast, t]);
   const { activeProject, activeProjectId } = useProjects();
   const { entries: bookEntries } = useCalculationBook();
 

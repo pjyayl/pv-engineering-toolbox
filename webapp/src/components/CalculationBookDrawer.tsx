@@ -24,8 +24,16 @@ function downloadTextFile(filename: string, content: string, mime: string) {
 }
 
 function csvCell(val: string): string {
-  const escaped = val.replace(/"/g, '""');
+  // 公式注入防护：以 = + - @ 或制表/回车开头的单元格在 Excel/Sheets 中会被当公式执行，
+  // 前缀加单引号中和（显示时单引号不显示，取数方注意）。带引号字段同样执行，故对全部单元格生效。
+  const neutralized = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+  const escaped = neutralized.replace(/"/g, '""');
   return `"${escaped}"`;
+}
+
+function escapeMd(val: string): string {
+  // Markdown 注入防护：转义会破坏结构或触发外链加载的字符，防止备注/标签原文插入导致预览器加载外链
+  return val.replace(/\\/g, '\\\\').replace(/([`*_{}[\]()#+\-.!|<>])/g, '\\$1');
 }
 
 export default function CalculationBookDrawer({
@@ -62,23 +70,23 @@ export default function CalculationBookDrawer({
     entries.forEach((entry, idx) => {
       const title = localizedTitle(locale, entry.title, entry.titleEn);
       const cat = localizedTitle(locale, entry.categoryTitle, entry.categoryTitleEn);
-      lines.push(`## ${idx + 1}. ${title} (${cat})`);
+      lines.push(`## ${idx + 1}. ${escapeMd(title)} (${escapeMd(cat)})`);
       if (entry.note.trim()) {
-        lines.push(`**Note:** ${entry.note.trim()}`);
+        lines.push(`**Note:** ${escapeMd(entry.note.trim())}`);
       }
       lines.push('');
       if (entry.inputs.length > 0) {
         lines.push(`### ${t.calcBookInputsHeader}`);
-        entry.inputs.forEach((it) => lines.push(`- **${it.label}**: ${it.value}`));
+        entry.inputs.forEach((it) => lines.push(`- **${escapeMd(it.label)}**: ${escapeMd(it.value)}`));
         lines.push('');
       }
       if (entry.results.length > 0) {
         lines.push(`### ${t.calcBookResultsHeader}`);
-        entry.results.forEach((rt) => lines.push(`- **${rt.label}**: ${rt.value}`));
+        entry.results.forEach((rt) => lines.push(`- **${escapeMd(rt.label)}**: ${escapeMd(rt.value)}`));
         lines.push('');
       }
       if (entry.summary) {
-        lines.push(`> ${entry.summary}`);
+        lines.push(`> ${escapeMd(entry.summary)}`);
         lines.push('');
       }
     });
@@ -253,6 +261,7 @@ export default function CalculationBookDrawer({
                       type="text"
                       className="book-entry-note-input"
                       placeholder={t.calcBookNotePlaceholder}
+                      maxLength={500}
                       value={entry.note}
                       onChange={(e) => updateNote(entry.id, e.target.value)}
                     />

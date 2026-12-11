@@ -225,12 +225,18 @@ export default function CableTraySizing() {
       Number.isFinite(extraLoadKgM) &&
       Number.isFinite(liveLoadKgM) &&
       Number.isFinite(maxTrayLoadKgM) &&
+      Number.isFinite(supportSpanM) &&
+      Number.isFinite(iCm4) &&
+      Number.isFinite(eGpa) &&
       trayHeight > 0 &&
       fillRatio > 0 &&
       fillRatio <= 100 &&
       extraLoadKgM >= 0 &&
       liveLoadKgM >= 0 &&
-      maxTrayLoadKgM > 0;
+      maxTrayLoadKgM > 0 &&
+      supportSpanM > 0 &&
+      iCm4 > 0 &&
+      eGpa > 0;
 
     if (!valid) {
       return { valid: false as const };
@@ -290,10 +296,10 @@ export default function CableTraySizing() {
     const loadOk = totalWeightKgM <= maxTrayLoadKgM;
 
     const spanMm = supportSpanM * 1000;
-    const deflectionMm =
-      iCm4 > 0 && eGpa > 0 && supportSpanM > 0
-        ? (5 * totalWeightKnM * Math.pow(spanMm, 4)) / (384 * eGpa * 1000 * iCm4 * 1e4)
-        : null;
+    // 挠度按正常使用极限状态的标准组合（特征值）计算：自重+附件+检修活载，不带分项系数；
+    // 用放大后的设计荷载算挠度会偏保守 30%～50%，与同页承重校核口径混淆。
+    const serviceWeightKnM = ((serviceWeightKgM + liveLoadKgM) * 9.81) / 1000;
+    const deflectionMm = (5 * serviceWeightKnM * Math.pow(spanMm, 4)) / (384 * eGpa * 1000 * iCm4 * 1e4);
     const deflLimitMm = spanMm / 200;
     const deflOk = deflectionMm === null ? null : deflectionMm <= deflLimitMm;
     return {

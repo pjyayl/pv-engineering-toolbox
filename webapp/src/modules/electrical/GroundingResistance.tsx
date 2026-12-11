@@ -96,7 +96,7 @@ const COPY = {
     chartHorizLabel: '水平网 R_h / 目标限值',
     chartVertLabel: '垂直极 R_v / 目标限值',
     invalidMsg:
-      '请检查输入：土壤电阻率、长度、直径、网格面积/长度与目标限值须 > 0，接地极数量须为 ≥ 1 整数，利用系数须在 (0, 1] 之间，且需满足 8L/d > e（L > 0.34d）。',
+      '请检查输入：土壤电阻率、长度、直径、网格面积/长度与目标限值须 > 0，接地极数量须为 ≥ 1 整数，利用系数须在 (0, 1] 之间，季节系数 ψ 须 ≥ 1（<1 会非保守地放大电阻率低估风险），且需满足 8L/d > e（L > 0.34d）。',
     passMsg: '当前接地装置估算总电阻满足所选目标限值，施工时垂直接地极间距建议不小于 2 倍极长。',
     failMsg: (req: number, side: string) =>
       `当前方案未达到目标电阻要求：需约 ${req} 根垂直接地极并联（或配合边长约 ${side} m×${side} m 的水平闭合接地网与降阻措施）。`,
@@ -153,7 +153,7 @@ const COPY = {
     chartHorizLabel: 'Horizontal R_h / Target',
     chartVertLabel: 'Vertical R_v / Target',
     invalidMsg:
-      'Invalid inputs: resistivity, dimensions, grid area/strip & target must be > 0; rod count integer ≥ 1; η in (0, 1]; and 8L/d > e (L > 0.34d).',
+      'Invalid inputs: resistivity, dimensions, grid area/strip & target must be > 0; rod count integer ≥ 1; η in (0, 1]; season factor ψ ≥ 1; and 8L/d > e (L > 0.34d).',
     passMsg: 'Estimated grounding resistance meets the target limit. Maintain vertical rod spacing ≥ 2× rod length during installation.',
     failMsg: (req: number, side: string) =>
       `Target limit not met: approx. ${req} parallel vertical rods are required (or use a ~${side} m × ${side} m horizontal grounding mesh with soil enhancement).`,
@@ -209,7 +209,7 @@ export default function GroundingResistance() {
       utilization > 0 &&
       utilization <= 1 &&
       Number.isFinite(seasonPsi) &&
-      seasonPsi > 0 &&
+      seasonPsi >= 1 &&
       target > 0 &&
       (8 * rodLength) / dMeters > Math.E;
 
@@ -226,8 +226,11 @@ export default function GroundingResistance() {
 
     let horizontalR: number | null = null;
     let total = verticalTotal;
+    // 所需极数必须与实际并联模型用同一个 η 口径（ηEff = min(用户η, 分档η)），
+    // 否则用户设 η=0.5 时"达标根数"会少报，与页面实际电阻对不上。
+    const etaReqAt = (n: number) => Math.min(utilization, etaByCount(n));
     let requiredRods = 1;
-    while (requiredRods < 400 && single / (requiredRods * etaByCount(requiredRods)) > target) {
+    while (requiredRods < 400 && single / (requiredRods * etaReqAt(requiredRods)) > target) {
       requiredRods += 1;
     }
 

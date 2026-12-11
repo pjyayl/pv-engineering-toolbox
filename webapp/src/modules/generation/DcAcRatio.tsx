@@ -11,6 +11,7 @@ const DEFAULTS = {
   peakSunHours: 1350,
   peakRatio: 1.0,
   tempDeratePct: 10,
+  systemEff: 0.82,
 };
 
 const COPY = {
@@ -36,8 +37,10 @@ const COPY = {
     k: '峰值出力与 AC 之比',
     kHelp: 'k ≥ 1 表示逆变器永不限功率',
     clipLoss: '削峰损失',
-    energyDc: '未限功率年发电量',
+    energyDc: '未限功率年发电量（含系统效率）',
     energyAc: '限功率后年发电量',
+    systemEff: '系统综合效率（PR 口径）',
+    systemEffHelp: '与「年发电量估算」的 PR 同口径；未限功率电量 = 装机 × 峰值小时 × PR，避免与其它模块口径打架',
     acHours: '交流侧等效满发小时',
     maxRatio2: '损失 ≤2% 的最大容配比',
     maxRatio3: '损失 ≤3% 的最大容配比',
@@ -74,8 +77,10 @@ const COPY = {
     k: 'Peak output over AC rating',
     kHelp: 'k ≥ 1 means the inverter never clips',
     clipLoss: 'Clipping loss',
-    energyDc: 'Annual energy before clipping',
+    energyDc: 'Annual energy before clipping (incl. system eff.)',
     energyAc: 'Annual energy after clipping',
+    systemEff: 'System efficiency (PR basis)',
+    systemEffHelp: 'Same basis as PR in Annual Generation; pre-clip energy = capacity × peak hours × PR',
     acHours: 'AC equivalent full-load hours',
     maxRatio2: 'Max ratio for ≤2% loss',
     maxRatio3: 'Max ratio for ≤3% loss',
@@ -118,7 +123,7 @@ export default function DcAcRatio() {
   const { locale } = useLocale();
   const copy = COPY[locale];
   const { state, setField, reset } = useCalcState('dc-ac-ratio', DEFAULTS);
-  const { dcKwp, acKw, peakSunHours, peakRatio, tempDeratePct } = state;
+  const { dcKwp, acKw, peakSunHours, peakRatio, tempDeratePct, systemEff } = state;
   const { values } = useSharedValues();
 
   const result = useMemo(() => {
@@ -133,7 +138,10 @@ export default function DcAcRatio() {
       peakRatio > 0 &&
       Number.isFinite(tempDeratePct) &&
       tempDeratePct >= 0 &&
-      tempDeratePct < 60;
+      tempDeratePct < 60 &&
+      Number.isFinite(systemEff) &&
+      systemEff > 0 &&
+      systemEff <= 1;
     if (!valid) return { valid: false as const };
 
     const peakFactor = peakRatio * (1 - tempDeratePct / 100);
@@ -141,7 +149,7 @@ export default function DcAcRatio() {
     const k = acKw / pPeak;
     const loss = k >= 1 ? 0 : clipLoss(k);
     const ratio = dcKwp / acKw;
-    const eDc = dcKwp * peakSunHours;
+    const eDc = dcKwp * peakSunHours * systemEff;
     const eAc = eDc * (1 - loss);
     const acHours = eAc / acKw;
 
@@ -164,7 +172,7 @@ export default function DcAcRatio() {
       maxRatio3: maxRatioFor(0.03),
       maxRatio5: maxRatioFor(0.05),
     };
-  }, [dcKwp, acKw, peakSunHours, peakRatio, tempDeratePct]);
+  }, [dcKwp, acKw, peakSunHours, peakRatio, tempDeratePct, systemEff]);
 
   const lossTone: 'default' | 'good' | 'warn' | 'bad' = !result.valid
     ? 'default'
@@ -238,6 +246,15 @@ export default function DcAcRatio() {
                 max={50}
               />
             </div>
+            <NumberField
+              label={copy.systemEff}
+              help={copy.systemEffHelp}
+              value={systemEff}
+              onChange={(v) => setField('systemEff', v)}
+              step={0.01}
+              min={0.5}
+              max={1}
+            />
           </>
         }
         results={

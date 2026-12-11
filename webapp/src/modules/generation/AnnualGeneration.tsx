@@ -50,6 +50,7 @@ const COPY = {
     peakHours: '年等效峰值日照小时数 H',
     peakHoursUnit: 'h/年',
     peakHoursWarn: '常规光伏场址年等效峰值日照小时数一般为 800～2300 h/年，请核实气象辐照数据',
+    pullPoaLabel: '从「倾斜面辐射量换算（POA）」获取倾斜面峰值小时',
     peakHoursOver8760: '年等效峰值日照小时数超过全年总小时数 8760 h，物理上不可能，请核实输入。',
     pr: '系统综合效率 PR',
     prWarn: '常规地面电站系统综合效率典型取值 0.75～0.85，超出该范围请核实假设是否合理',
@@ -108,6 +109,7 @@ const COPY = {
     peakHours: 'Annual equivalent peak sun hours H',
     peakHoursUnit: 'h/yr',
     peakHoursWarn: 'Annual peak sun hours are typically 800–2,300 h/yr — verify against local irradiance data',
+    pullPoaLabel: 'Pull tilted-plane peak hours from "POA Irradiance"',
     peakHoursOver8760: 'Annual peak sun hours exceed 8,760 h/yr (total hours in a year) — please check your input.',
     pr: 'System performance ratio PR',
     prWarn: 'Conventional ground-mount plant PR is typically 0.75–0.85 — verify your assumption if outside this range',
@@ -307,6 +309,12 @@ export default function AnnualGeneration() {
               step={10}
               min={0}
               rangeHint={{ min: 800, max: 2300, message: copy.peakHoursWarn }}
+            />
+            <PullValueButton
+              label={copy.pullPoaLabel}
+              value={values.poaPeakHours}
+              onPull={(v) => setField('peakHours', v)}
+              formatValue={(v) => `${v.toFixed(0)} h`}
             />
             <NumberField
               label={copy.pr}

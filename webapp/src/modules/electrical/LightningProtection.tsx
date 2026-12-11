@@ -14,6 +14,8 @@ const DEFAULTS = {
   h: 8,
   hx: 3,
   dx: 6,
+  mode: 'single' as string,
+  rodGap: 10,
 };
 
 const COPY = {
@@ -35,6 +37,12 @@ const COPY = {
     hxHelp: '被保护物最高点相对地面的高度，应小于滚球半径',
     dx: '针与被保护物水平距离 d',
     dxHelp: '避雷针中心到被保护物最近点的水平投影距离',
+    mode: '保护方式',
+    modeSingle: '单针',
+    modeDouble: '双针（等高）',
+    rodGap: '双针间距',
+    midWidth: '两针中点保护宽度（hx 高度）',
+    midHeight: '中点保护高度上限',
     hEff: '有效计算针高',
     hEffHelp: '超过滚球半径时按 hr 截取',
     r0: '地面保护半径 r0',
@@ -74,6 +82,12 @@ const COPY = {
     hxHelp: 'Highest point above ground, must be below the rolling sphere radius',
     dx: 'Horizontal distance d',
     dxHelp: 'Horizontal distance from mast centre to the nearest point of the object',
+    mode: 'Protection mode',
+    modeSingle: 'Single rod',
+    modeDouble: 'Two rods (equal height)',
+    rodGap: 'Rod spacing',
+    midWidth: 'Protected width at midpoint (at hx)',
+    midHeight: 'Midpoint protected height limit',
     hEff: 'Effective rod height',
     hEffHelp: 'Capped at hr when the rod is taller',
     r0: 'Protection radius on ground r0',
@@ -101,11 +115,14 @@ export default function LightningProtection() {
   const { locale } = useLocale();
   const copy = COPY[locale];
   const { state, setField, reset } = useCalcState('lightning-protection', DEFAULTS);
-  const { classLevel, h, hx, dx } = state;
+  const { classLevel, h, hx, dx, mode, rodGap } = state;
 
   const result = useMemo(() => {
     const hr = ROLLING_SPHERE[classLevel] ?? 60;
-    const valid = Number.isFinite(h) && h > 0 && Number.isFinite(hx) && hx >= 0 && Number.isFinite(dx) && dx >= 0 && hx < hr;
+    const isDouble = mode === 'double';
+    const valid =
+      Number.isFinite(h) && h > 0 && Number.isFinite(hx) && hx >= 0 && Number.isFinite(dx) && dx >= 0 && hx < hr &&
+      Number.isFinite(rodGap) && rodGap >= 0 && (!isDouble || rodGap > 0);
     if (!valid) return { valid: false as const, hr };
 
     const hEff = Math.min(h, hr);
@@ -119,8 +136,23 @@ export default function LightningProtection() {
     const target = dx + hxTerm;
     const needH = target <= hr ? hr - Math.sqrt(Math.max(0, hr * hr - target * target)) : null;
 
-    return { valid: true as const, hr, hEff, r0, rx, covered, margin, needH };
-  }, [classLevel, h, hx, dx]);
+    // 双针（等高）：中点处两球相切，保护高度上限由几何求得；
+    // 中点在 hx 高度的半宽 = 单针 rx 向中点方向的内收量，间距过大时中点脱保护（半宽 ≤ 0）
+    let midWidth = 0;
+    let midHeight = 0;
+    let doubleCovered = covered;
+    if (isDouble) {
+      const half = rodGap / 2;
+      // 中点保护高度：滚球在双针连线中点能触及的最高点 h_mid = hr − √(hr² − (r0 − half)²)… 的等价几何解
+      const innerR = Math.max(0, r0 - half);
+      midHeight = hr - Math.sqrt(Math.max(0, hr * hr - innerR * innerR));
+      const midRx = Math.max(0, r0 - Math.sqrt(Math.max(0, hx * (2 * hr - hx))) - Math.max(0, half - rx));
+      midWidth = 2 * midRx;
+      doubleCovered = hx <= midHeight && half <= rx + 1e-9;
+    }
+
+    return { valid: true as const, hr, hEff, r0, rx, covered: isDouble ? doubleCovered : covered, margin, needH, midWidth, midHeight, isDouble };
+  }, [classLevel, h, hx, dx, mode, rodGap]);
 
   const kpis: CalcKpiItem[] | undefined =
     result.valid && result.valid
@@ -163,6 +195,18 @@ export default function LightningProtection() {
               step={0.5}
               min={0.5}
             />
+            <SelectField
+              label={copy.mode}
+              value={mode}
+              onChange={(v) => setField('mode', v)}
+              options={[
+                { value: 'single', label: copy.modeSingle },
+                { value: 'double', label: copy.modeDouble },
+              ]}
+            />
+            {mode === 'double' ? (
+              <NumberField label={copy.rodGap} unit="m" value={rodGap} onChange={(v) => setField('rodGap', v)} step={0.5} min={0} />
+            ) : null}
             <div className="calc-row-2col">
               <NumberField
                 label={copy.hx}
@@ -197,6 +241,12 @@ export default function LightningProtection() {
               <ResultRow label={copy.hEff} value={result.hEff.toFixed(2)} unit="m" />
               <ResultRow label={copy.r0} value={result.r0.toFixed(2)} unit="m" />
               <ResultRow label={copy.rx} value={result.rx.toFixed(2)} unit="m" tone={result.covered ? 'good' : 'bad'} />
+              {result.isDouble ? (
+                <>
+                  <ResultRow label={copy.midWidth} value={result.midWidth.toFixed(2)} unit="m" tone={result.covered ? 'good' : 'bad'} />
+                  <ResultRow label={copy.midHeight} value={result.midHeight.toFixed(2)} unit="m" />
+                </>
+              ) : null}
               <ResultRow
                 label={copy.margin}
                 value={result.margin.toFixed(2)}

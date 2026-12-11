@@ -28,14 +28,33 @@ import ArrayLayoutDimension from './area/ArrayLayoutDimension';
 import SteelWeightEstimate from './area/SteelWeightEstimate';
 import CarbonReduction from './carbon/CarbonReduction';
 import BatteryCapacity from './storage/BatteryCapacity';
+import BatteryDegradation from './storage/BatteryDegradation';
+import StorageDispatch from './storage/StorageDispatch';
+import PcsSizing from './storage/PcsSizing';
+import DemandShaving from './storage/DemandShaving';
+import AuxiliaryConsumption from './storage/AuxiliaryConsumption';
+import BackupRuntime from './storage/BackupRuntime';
+import ContainerFootprint from './storage/ContainerFootprint';
 import OffGridSizing from './storage/OffGridSizing';
 import RoofLoadCheck from './structural/RoofLoadCheck';
 import AnchorPullout from './structural/AnchorPullout';
 import ClampReaction from './structural/ClampReaction';
 import PurlinMultispan from './structural/PurlinMultispan';
+import ScrewPileCapacity from './structural/ScrewPileCapacity';
+import SeismicCheck from './structural/SeismicCheck';
 import PrLossBreakdown from './generation/PrLossBreakdown';
 import CashflowIrr from './economics/CashflowIrr';
 import BessEconomics from './economics/BessEconomics';
+import PoaIrradiance from './array/PoaIrradiance';
+import SingleAxisTracker from './array/SingleAxisTracker';
+import InverterSizing from './electrical/InverterSizing';
+import GroundingTouchVoltage from './electrical/GroundingTouchVoltage';
+import InverterCurveReactive from './electrical/InverterCurveReactive';
+import DcProtection from './electrical/DcProtection';
+import FoundationVolume from './generation/FoundationVolume';
+import ModuleOperatingModel from './generation/ModuleOperatingModel';
+import HourlySimulation from './generation/HourlySimulation';
+import SingleDiodeModel from './generation/SingleDiodeModel';
 
 export const componentMap: Record<string, React.FC> = {
   'row-spacing': RowSpacing,
@@ -67,12 +86,31 @@ export const componentMap: Record<string, React.FC> = {
   'steel-weight': SteelWeightEstimate,
   'carbon-reduction': CarbonReduction,
   'battery-capacity': BatteryCapacity,
+  'battery-degradation': BatteryDegradation,
+  'storage-dispatch': StorageDispatch,
+  'pcs-sizing': PcsSizing,
+  'demand-shaving': DemandShaving,
+  'auxiliary-consumption': AuxiliaryConsumption,
+  'backup-runtime': BackupRuntime,
+  'container-footprint': ContainerFootprint,
   'offgrid-sizing': OffGridSizing,
   'roof-load-check': RoofLoadCheck,
   'anchor-pullout': AnchorPullout,
   'clamp-reaction': ClampReaction,
   'purlin-multispan': PurlinMultispan,
+  'screw-pile': ScrewPileCapacity,
+  'seismic-check': SeismicCheck,
   'pr-loss-breakdown': PrLossBreakdown,
   'cashflow-irr': CashflowIrr,
   'bess-economics': BessEconomics,
+  'poa-irradiance': PoaIrradiance,
+  'single-axis-tracker': SingleAxisTracker,
+  'inverter-sizing': InverterSizing,
+  'grounding-touch-voltage': GroundingTouchVoltage,
+  'inverter-curve-reactive': InverterCurveReactive,
+  'dc-protection': DcProtection,
+  'foundation-volume': FoundationVolume,
+  'module-operating': ModuleOperatingModel,
+  'hourly-simulation': HourlySimulation,
+  'single-diode': SingleDiodeModel,
 };

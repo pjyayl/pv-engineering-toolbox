@@ -32,6 +32,8 @@ const DEFAULTS = {
   azimuthDeg: 0,
   preset: '9-15',
   customOmega: 45,
+  terrainSlopeDeg: 0,
+  targetD: 0,
 };
 
 const COPY = {
@@ -56,6 +58,11 @@ const COPY = {
     presetHelp: '保证时段越宽，所需间距越大，但全年有效发电时长也越长',
     customOmega: '自定义太阳时角 ω',
     customOmegaHelp: '正午 12:00 为 0°，每小时对应 15°（如 9:00/15:00 为 45°）',
+    terrainSlope: '地形坡度 αg（后排高程差）',
+    terrainSlopeHelp: '正值=后排更高需更大间距，负值=下坡可减小；平地填 0',
+    targetD: '拟定净间距 D（用于近遮挡损失估算，0=按最小间距）',
+    slopeDelta: '坡度修正增量（相对平地）',
+    shadeLossEst: '冬至近遮挡损失估算（方向性）',
     h: '太阳高度角 h',
     aNorth: '太阳方位角 |A|（偏正南）',
     aSouth: '太阳方位角 |A|（偏正北）',
@@ -98,6 +105,11 @@ const COPY = {
     presetHelp: 'A wider window needs more spacing, but yields more usable generation hours per year',
     customOmega: 'Custom solar hour angle ω',
     customOmegaHelp: 'Solar noon is 0°, 15° per hour away from noon (e.g. 9:00/15:00 = 45°)',
+    terrainSlope: 'Terrain slope αg (rear-row elevation)',
+    terrainSlopeHelp: 'Positive = rear row higher (needs more spacing); negative = downslope (less); 0 for flat',
+    targetD: 'Candidate clear spacing D (for near-shading loss; 0 = use minimum)',
+    slopeDelta: 'Slope correction vs flat',
+    shadeLossEst: 'Winter near-shading loss (indicative)',
     h: 'Solar altitude angle h',
     aNorth: 'Solar azimuth |A| (from due south)',
     aSouth: 'Solar azimuth |A| (from due north)',
@@ -126,7 +138,7 @@ export default function RowSpacing() {
   const copy = COPY[locale];
   const { values, setValue } = useSharedValues();
   const { state, setField, reset } = useCalcState('row-spacing', DEFAULTS);
-  const { L, beta, lat, hemisphere, azimuthDeg, preset, customOmega } = state;
+  const { L, beta, lat, hemisphere, azimuthDeg, preset, customOmega, terrainSlopeDeg, targetD } = state;
 
   const selectedPreset = HOUR_ANGLE_PRESETS.find((p) => p.id === preset) ?? HOUR_ANGLE_PRESETS[0];
   const omega = selectedPreset.omega ?? customOmega;
@@ -145,7 +157,12 @@ export default function RowSpacing() {
     azimuthDeg <= 90 &&
     Number.isFinite(omega) &&
     omega >= 0 &&
-    omega <= 90;
+    omega <= 90 &&
+    Number.isFinite(terrainSlopeDeg) &&
+    terrainSlopeDeg >= -30 &&
+    terrainSlopeDeg <= 30 &&
+    Number.isFinite(targetD) &&
+    targetD >= 0;
 
   const result = useMemo(() => {
     if (!isValid) return { status: 'invalid' as const };
@@ -180,8 +197,18 @@ export default function RowSpacing() {
     const betaR = toRad(beta);
     const H = L * Math.sin(betaR);
     const projW = L * Math.cos(betaR);
-    const D = Math.max(0, (H * governingCos) / Math.tan(h));
+    // 地形坡度修正：后排高程抬升 Δz = pitch·tan(αg) 使等效遮挡高增加，净距需求近似按
+    // D_slope ≈ D_flat + pitch·tan(αg)·cos(A)/tan(h) 迭代一次（小坡度线性化，±30° 内可用）
+    const Dflat = Math.max(0, (H * governingCos) / Math.tan(h));
+    const slopeRad = toRad(terrainSlopeDeg);
+    const slopeCorr = (terrainSlopeDeg !== 0)
+      ? ((Dflat + projW) * Math.tan(slopeRad) * governingCos) / Math.tan(h)
+      : 0;
+    const D = Math.max(0, Dflat + slopeCorr);
     const pitch = D + projW;
+    // 近遮挡损失方向性估算（冬至临界时刻）：拟定间距 < 最小间距时，按高度角缺口比例估算直射遮挡份额
+    const effectiveD = targetD > 0 ? targetD : D;
+    const shadeLossPct = effectiveD < D && D > 0 ? Math.min(100, ((D - effectiveD) / D) * 100 * 0.5) : 0;
     const gcr = pitch > 0 ? (L / pitch) * 100 : 0;
     const dhRatio = H > 1e-6 ? D / H : 0;
 
@@ -195,11 +222,14 @@ export default function RowSpacing() {
       H,
       projW,
       D,
+      Dflat,
+      slopeCorr,
+      shadeLossPct,
       pitch,
       gcr,
       dhRatio,
     };
-  }, [isValid, L, beta, lat, hemisphere, azimuthDeg, omega]);
+  }, [isValid, L, beta, lat, hemisphere, azimuthDeg, omega, terrainSlopeDeg, targetD]);
 
   const okResult = result.status === 'ok' ? result : null;
 
@@ -343,6 +373,25 @@ export default function RowSpacing() {
                 help={copy.customOmegaHelp}
               />
             ) : null}
+            <NumberField
+              label={copy.terrainSlope}
+              unit="°"
+              value={terrainSlopeDeg}
+              onChange={(v) => setField('terrainSlopeDeg', v)}
+              step={1}
+              min={-30}
+              max={30}
+              help={copy.terrainSlopeHelp}
+            />
+            <NumberField
+              label={copy.targetD}
+              unit="m"
+              value={targetD}
+              onChange={(v) => setField('targetD', v)}
+              step={0.1}
+              min={0}
+              help={copy.terrainSlopeHelp}
+            />
           </>
         }
         results={
@@ -358,6 +407,12 @@ export default function RowSpacing() {
               <ResultRow label={copy.H} value={okResult.H.toFixed(3)} unit="m" />
               <ResultRow label={copy.projW} value={okResult.projW.toFixed(3)} unit="m" />
               <ResultRow label={copy.D} value={okResult.D.toFixed(3)} unit="m" tone="good" />
+              {Math.abs(okResult.slopeCorr) > 1e-9 ? (
+                <ResultRow label={copy.slopeDelta} value={`${okResult.slopeCorr >= 0 ? '+' : ''}${okResult.slopeCorr.toFixed(3)}`} unit="m" tone="warn" />
+              ) : null}
+              {okResult.shadeLossPct > 0 ? (
+                <ResultRow label={copy.shadeLossEst} value={okResult.shadeLossPct.toFixed(1)} unit="%" tone="warn" />
+              ) : null}
               <ResultRow label={copy.pitch} value={okResult.pitch.toFixed(3)} unit="m" tone="good" />
               <ResultRow label={copy.gcr} value={okResult.gcr.toFixed(1)} unit="%" />
               <ResultRow label={copy.dhRatio} value={okResult.dhRatio.toFixed(2)} />

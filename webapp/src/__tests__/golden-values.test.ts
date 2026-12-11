@@ -10,6 +10,25 @@ import { computeSteelWeight } from '../modules/area/SteelWeightEstimate';
 import { computeBallast } from '../modules/array/BallastWeight';
 import { computeBatteryCapacity } from '../modules/storage/BatteryCapacity';
 import { computeCashflow } from '../modules/economics/CashflowIrr';
+import { computePoa } from '../modules/array/PoaIrradiance';
+import { computeInverterSizing } from '../modules/electrical/InverterSizing';
+import { computeTouchVoltage } from '../modules/electrical/GroundingTouchVoltage';
+import { computeFoundationVolume } from '../modules/generation/FoundationVolume';
+import { computeModuleOperating } from '../modules/generation/ModuleOperatingModel';
+import { computeHourlySimulation } from '../modules/generation/HourlySimulation';
+import { computeInverterCurve } from '../modules/electrical/InverterCurveReactive';
+import { computeSingleAxisTracker } from '../modules/array/SingleAxisTracker';
+import { computeDcProtection } from '../modules/electrical/DcProtection';
+import { computeScrewPile } from '../modules/structural/ScrewPileCapacity';
+import { computeBatteryDegradation } from '../modules/storage/BatteryDegradation';
+import { computeSingleDiode } from '../modules/generation/SingleDiodeModel';
+import { computeSeismic } from '../modules/structural/SeismicCheck';
+import { computeStorageDispatch } from '../modules/storage/StorageDispatch';
+import { computePcsSizing } from '../modules/storage/PcsSizing';
+import { computeDemandShaving } from '../modules/storage/DemandShaving';
+import { computeAuxiliary } from '../modules/storage/AuxiliaryConsumption';
+import { computeBackupRuntime } from '../modules/storage/BackupRuntime';
+import { computeContainerFootprint } from '../modules/storage/ContainerFootprint';
 
 const close = (actual: number, expected: number, tol = 1e-6) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tol);
 
@@ -43,11 +62,25 @@ describe('风荷载 wk = βeff·μz·|μs|·w0', () => {
     close(r.wk, 1.243125, 1e-9);
   });
 
-  it('设计值/合力/校核：wd=1864.7 Pa、Fd 对应荷载、余量 22.3%', () => {
-    close(r.wDesignPa, 1864.6875, 1e-6);
-    close(r.force, 3.2072625, 1e-9);
+  it('设计值/合力/校核（含 Cpi）：μSNet=1.1，wd=1577.8 Pa，余量 34.26%，Cpi 增量 −0.19125', () => {
+    // Cpi=-0.2 计入净系数：wkNet = 1.7×1.0×1.1×0.5625 = 1.051875，wd = 1.5×|wkNet|
+    close(r.muSNet, 1.1, 1e-12);
+    close(r.wkNet, 1.051875, 1e-9);
+    close(r.wDesignPa, 1577.8125, 1e-6);
+    close(r.force, 2.7138375, 1e-9);
+    close(r.cpiDeltaKpa, -0.19125, 1e-9);
     expect(r.pass).toBe(true);
-    close(r.marginPct, 22.3046875, 1e-6);
+    close(r.marginPct, 34.2578125, 1e-6);
+  });
+
+  it('Cpi=0 时净值与原值一致（勾稽回退）', () => {
+    const r0 = must(computeWindLoad({
+      windSpeed: 30, muZMode: 'auto', terrain: 'B', heightZ: 10, muZ: 1.0,
+      muS: 1.3, cpi: 0, betaZ: 1.0, structType: 'envelope', betaGz: 1.7,
+      gammaQStr: '1.5', panelArea: 2.58, ratedWindPa: 2400,
+    }));
+    close(r0.cpiDeltaKpa, 0, 1e-12);
+    close(r0.wDesignPa, 1864.6875, 1e-6);
   });
 
   it('切主体结构改用 βz=1.0 后 wk 落到 0.731 kN/m²', () => {
@@ -329,5 +362,326 @@ describe('现金流 IRR / NPV / 回收期', () => {
     expect(r.irr).not.toBeNull();
     expect(Math.abs(r.irr! - 0.23510657470647722)).toBeLessThan(1e-3);
     expect(r.level).toBe('good');
+  });
+});
+
+describe('POA 转置：分量勾稽 = 总量', () => {
+  const r = must(computePoa({
+    lat: 39.9, tilt: 30, azimuthDev: 0, ghi: 1400, dni: 1100, albedo: 0.2,
+  }));
+
+  it('总量 = 直射+天空散射+地平亮斑+地面反射（逐时 HDKR 勾稽）', () => {
+    close(r.poaTotal, r.beamPoa + r.skyDiffuse + r.horizonBright + r.groundReflected, 1e-6);
+  });
+
+  it('倾斜增益为正且 POA 落在合理量级（北京 30°）', () => {
+    expect(r.poaTotal).toBeGreaterThan(1400);
+    expect(r.poaTotal).toBeLessThan(1400 * 1.35);
+    expect(r.gainPct).toBeGreaterThan(0);
+  });
+
+  it('DNI 法向年积分可超过 GHI（新口径合法）', () => {
+    const hi = computePoa({ lat: 39.9, tilt: 30, azimuthDev: 0, ghi: 1000, dni: 1800, albedo: 0.2 });
+    expect(hi).not.toBeNull();
+    expect(hi!.poaTotal).toBeGreaterThan(0);
+  });
+});
+
+describe('逆变器选型：窗口与电流校核', () => {
+  const base = {
+    dcCapacityKw: 384, acRatedKw: 320, maxDcInputKw: 480, maxDcVoltage: 1500,
+    mpptMinVoltage: 500, mpptMaxVoltage: 1500, mpptCount: 6, stringsPerMppt: 5,
+    maxIscPerMppt: 100, maxImpPerMppt: 80,
+    modulePmpW: 585, moduleVmp: 43.0, moduleImp: 13.6, moduleIsc: 14.4,
+    modulesPerString: 24, bifacialGainPct: 5,
+  };
+
+  it('默认工况：容配比 1.2、组串电压 1032 V 在窗口内、单路 Isc 75.6 A', () => {
+    const r = must(computeInverterSizing(base));
+    close(r.ratio, 1.2, 1e-12);
+    close(r.stringVmp, 1032, 1e-9);
+    close(r.mpptIsc, 75.6, 1e-9);
+    expect(r.ok).toBe(true);
+    expect(r.unitsNeeded).toBe(1);
+  });
+
+  it('超限时逐项判否：窗口外 + 电流超限', () => {
+    const r = must(computeInverterSizing({ ...base, modulesPerString: 40, stringsPerMppt: 8 }));
+    expect(r.voltOk).toBe(false);
+    expect(r.iscOk).toBe(false);
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('跨步/接触电压：限值与峰值口径', () => {
+  const r = must(computeTouchVoltage({
+    rho: 100, ifKa: 5, surfaceFactor: 0.7, bodyWeight: '70',
+    faultDuration: 0.5, gridSpacing: 5, buriedDepth: 0.8, rhoSurface: 3000,
+  }));
+
+  it('接触电压峰值为跨步的 1.4 倍', () => {
+    close(r.touchV, r.stepV * 1.4, 1e-9);
+  });
+
+  it('限值随故障时长增大而减小（√ts 律）', () => {
+    const r2 = must(computeTouchVoltage({
+      rho: 100, ifKa: 5, surfaceFactor: 0.7, bodyWeight: '70',
+      faultDuration: 2, gridSpacing: 5, buriedDepth: 0.8, rhoSurface: 3000,
+    }));
+    close(r.eTouchLimit / r2.eTouchLimit, 2, 1e-9);
+  });
+});
+
+describe('基础方量：三种形式几何', () => {
+  it('阶梯基础 = 底板 + 台阶', () => {
+    const r = must(computeFoundationVolume({
+      kind: 'stepped', baseLength: 1.2, baseWidth: 1.2, baseHeight: 0.4,
+      stepLength: 0.8, stepWidth: 0.8, stepHeight: 0.35,
+      pileDiameter: 0.4, pileDepth: 2, ballastLength: 1, ballastWidth: 0.5, ballastHeight: 0.25,
+      count: 100, density: 2400, wastePct: 3,
+    }));
+    close(r.singleVol, 1.2 * 1.2 * 0.4 + 0.8 * 0.8 * 0.35, 1e-12);
+    close(r.totalVol, r.singleVol * 100 * 1.03, 1e-9);
+  });
+
+  it('桩灌芯 = π(d/2)²·L', () => {
+    const r = must(computeFoundationVolume({
+      kind: 'pile', baseLength: 1.2, baseWidth: 1.2, baseHeight: 0.4,
+      stepLength: 0.8, stepWidth: 0.8, stepHeight: 0.35,
+      pileDiameter: 0.408, pileDepth: 2.2, ballastLength: 1, ballastWidth: 0.5, ballastHeight: 0.25,
+      count: 50, density: 2400, wastePct: 0,
+    }));
+    close(r.singleVol, Math.PI * Math.pow(0.408 / 2, 2) * 2.2, 1e-9);
+  });
+});
+
+describe('组件温度模型：Faiman 三点自洽', () => {
+  const base = {
+    model: 'faiman', tamb: 25, poa: 1000, windSpeed: 1, noct: 45, sandiaDelta: 3,
+    u0: 25, u1: 6.84, pmpStc: 585, gammaPct: -0.34, b0: 0.05, incidenceDeg: 0, lowIrrFactor: 1,
+  };
+
+  it('Faiman：Tcell = 25 + 1000/(25+6.84)，γ 损耗与运行功率勾稽', () => {
+    const r = must(computeModuleOperating(base));
+    close(r.tcell, 25 + 1000 / (25 + 6.84), 1e-9);
+    close(r.tempFactor, 1 - 0.0034 * (r.tcell - 25), 1e-12);
+    close(r.pActual, 585 * r.tempFactor, 1e-9);
+  });
+
+  it('NOCT 线性：800 W 时温升 = NOCT−20', () => {
+    const r = must(computeModuleOperating({ ...base, model: 'noct', poa: 800, tamb: 20 }));
+    close(r.tcell, 45, 1e-9);
+  });
+});
+
+describe('8760 模拟：能量守恒与限发', () => {
+  const base = {
+    lat: 34, tilt: 30, azimuthDev: 0, annualGhi: 1400, annualDni: 1100, albedo: 0.2,
+    dcKwp: 1000, acKw: 800, gammaPct: -0.34, tambAnnual: 14, tambAmp: 13, windSpeed: 2,
+    noct: 45, bifacial: false, bifacialShare: 0.1,
+    inverterPeakEff: 98.5, inverterMinEff: 94, exportLimitKw: 0,
+    soilingLoss: 2, availabilityLoss: 1,
+    loadShape: 'daytime', loadAnnualKwh: 1200000, loadPeakKw: 500,
+  };
+
+  it('交流电量 < 直流电量，PR 在合理区间，自发自用率 0~100%', () => {
+    const r = must(computeHourlySimulation(base));
+    expect(r.acEnergy).toBeLessThan(r.dcEnergy);
+    expect(r.acEnergy).toBeGreaterThan(0);
+    expect(r.prSim).toBeGreaterThan(60);
+    expect(r.prSim).toBeLessThan(95);
+    expect(r.selfUseRate).toBeGreaterThanOrEqual(0);
+    expect(r.selfUseRate).toBeLessThanOrEqual(100);
+    close(r.monthlyAc.reduce((a, b) => a + b, 0), r.acEnergy / 1000, 1);
+  });
+
+  it('出口限额降低时交流电量不增', () => {
+    const a = must(computeHourlySimulation(base));
+    const b = must(computeHourlySimulation({ ...base, exportLimitKw: 400 }));
+    expect(b.acEnergy).toBeLessThanOrEqual(a.acEnergy);
+    expect(b.exportLossKwh).toBeGreaterThan(0);
+  });
+});
+
+describe('逆变器曲线与无功：Qmax 圆约束', () => {
+  it('P=0 时 Qmax = Srated；P=S 时 Qmax=0', () => {
+    const r0 = must(computeInverterCurve({
+      acRatedKw: 320, peakEff: 98.5, effAt5: 94, effAt50: 98.2,
+      operatingPowerKw: 0, dcInputKw: 100, pfMode: 'adjust', targetPf: 0.95,
+    }));
+    close(r0.qMax, 320, 1e-9);
+    const r1 = must(computeInverterCurve({
+      acRatedKw: 320, peakEff: 98.5, effAt5: 94, effAt50: 98.2,
+      operatingPowerKw: 320, dcInputKw: 330, pfMode: 'adjust', targetPf: 0.95,
+    }));
+    close(r1.qMax, 0, 1e-9);
+    expect(r1.qFeasible).toBe(false);
+  });
+});
+
+describe('单轴跟踪：正午角与停机触发', () => {
+  it('正午附近跟踪角有界且停机判定正确', () => {
+    const r = must(computeSingleAxisTracker({
+      lat: 34, chordM: 4.2, pitchM: 7.5, axisTiltDeg: 0, axisAzimuthDev: 0,
+      stowWindMs: 18, operatingWindMs: 10, hourFloat: 12, dayOfYear: 172,
+    }));
+    expect(Math.abs(r.appliedAngle)).toBeLessThanOrEqual(55);
+    expect(r.stowTriggered).toBe(false);
+    const s = must(computeSingleAxisTracker({
+      lat: 34, chordM: 4.2, pitchM: 7.5, axisTiltDeg: 0, axisAzimuthDev: 0,
+      stowWindMs: 18, operatingWindMs: 25, hourFloat: 12, dayOfYear: 172,
+    }));
+    expect(s.stowTriggered).toBe(true);
+  });
+});
+
+describe('直流保护：熔断器窗口与 SPD', () => {
+  it('2 并联、20 串时窗口可行且 SPD/开关满足', () => {
+    const r = must(computeDcProtection({
+      voc: 51.4, vocCoeff: -0.25, isc: 14.4, imp: 13.6, parallelStrings: 2, tMin: -20,
+      bifacialGainPct: 10, seriesFuseRating: 20, moduleMaxSeriesFuse: 25, cableIz: 32,
+      spdUcpv: 1500, switchUtilization: 'DC-PV2', switchVoltage: 1500, modulesPerString: 20,
+    }));
+    expect(r.fuseOk).toBe(true);
+    expect(r.spdOk).toBe(true);
+    expect(r.switchOk).toBe(true);
+  });
+
+  it('8 并联时下限超过上限（真实不可行，须拆分并联支路）', () => {
+    const r = must(computeDcProtection({
+      voc: 51.4, vocCoeff: -0.25, isc: 14.4, imp: 13.6, parallelStrings: 8, tMin: -20,
+      bifacialGainPct: 10, seriesFuseRating: 20, moduleMaxSeriesFuse: 25, cableIz: 32,
+      spdUcpv: 1500, switchUtilization: 'DC-PV2', switchVoltage: 1500, modulesPerString: 24,
+    }));
+    expect(r.fuseOk).toBe(false);
+    expect(r.fuseLower).toBeGreaterThan(r.fuseUpper);
+  });
+});
+
+describe('螺旋地桩：扭矩法与叶片法取小', () => {
+  it('抗拔控制值 = min(扭矩法, 叶片法)', () => {
+    const r = must(computeScrewPile({
+      shaftDiameter: 76, helixDiameter: 300, helixCount: 1, embedDepth: 1.8,
+      installTorque: 2500, ktFactor: 10, soilCu: 40, soilFrictionDeg: 30, soilType: 'clay',
+      designTension: 15, designCompression: 8,
+    }));
+    close(r.quTension, Math.min(r.qTorque, r.qHelixTension), 1e-9);
+    expect(r.quTension).toBeGreaterThan(0);
+  });
+});
+
+describe('电池衰减：DoD 幂律', () => {
+  it('DoD 加倍时寿命按 k=1.7 缩短', () => {
+    const a = must(computeBatteryDegradation({
+      cyclesAtRefDod: 6000, refDod: 80, operatingDod: 80, cyclesPerDay: 1, daysPerYear: 330,
+      serviceYears: 10, eolSoh: 60, calendarDegPerYear: 1, exponentK: 1.7,
+    }));
+    const b = must(computeBatteryDegradation({
+      cyclesAtRefDod: 6000, refDod: 80, operatingDod: 100, cyclesPerDay: 1, daysPerYear: 330,
+      serviceYears: 10, eolSoh: 60, calendarDegPerYear: 1, exponentK: 1.7,
+    }));
+    expect(b.cyclesAtDod).toBeLessThan(a.cyclesAtDod);
+    close(a.cyclesAtDod, 6000, 1e-9);
+  });
+});
+
+describe('单二极管：STC 点复现', () => {
+  it('标定后 MPP 与铭牌接近（允许简化误差）', () => {
+    const r = must(computeSingleDiode({
+      iscStc: 14.4, vocStc: 51.4, impStc: 13.6, vmpStc: 43.0, pmpStc: 585,
+      alphaIscPctPerC: 0.05, betaVocPctPerC: -0.25, cellsInSeries: 144, ideality: 1.1,
+      irradiance: 1000, temperature: 25, shadedFractionPct: 0, bypassDropPerDiode: 0.7, diodesPerPanel: 3,
+    }));
+    expect(r.pmpOut).toBeGreaterThan(500);
+    expect(r.pmpOut).toBeLessThan(650);
+    expect(r.vocOut).toBeGreaterThan(50);
+    expect(r.vocOut).toBeLessThan(53);
+  });
+});
+
+describe('抗震简算：基底剪力量级', () => {
+  it('7 度 II 类基底剪力为重力代表值的合理比例', () => {
+    const r = must(computeSeismic({
+      alphaMax: 0.1, siteFactor: 1.0, zeta: 0.75, betaFactor: 0.8,
+      modulesPerSupport: 60, massPerModuleKg: 32, supportHeightM: 1.2, anchorCount: 4, anchorCapacity: 12,
+    }));
+    expect(r.feK).toBeGreaterThan(0);
+    expect(r.feK / r.geqKn).toBeGreaterThan(0.05);
+    expect(r.feK / r.geqKn).toBeLessThan(0.2);
+  });
+});
+
+describe('储能调度：谷充峰放套利符号', () => {
+  it('价差足够时净收益为正且放电受容量约束', () => {
+    const r = must(computeStorageDispatch({
+      capacityKwh: 1000, powerKw: 500, dodPct: 90, chargeEff: 94, dischargeEff: 94,
+      peakTariff: 1.2, valleyTariff: 0.35, flatTariff: 0.65,
+      peakHours: '11-14,18-21', valleyHours: '0-7,23-24', initialSoc: 50, operatingDays: 330,
+    }));
+    expect(r.dailyDischarged).toBeGreaterThan(0);
+    expect(r.dailyProfit).toBeGreaterThan(0);
+    expect(r.annualProfit).toBeCloseTo(r.dailyProfit * 330, 6);
+  });
+});
+
+describe('PCS 选型：功率能量比', () => {
+  it('2h 放电、90% DoD 的所需功率与台数', () => {
+    const r = must(computePcsSizing({
+      capacityKwh: 1000, dischargeHours: 2, dodPct: 90, singlePcsKw: 250, overloadPct: 110, gridLimitKw: 0,
+    }));
+    close(r.requiredPower, 450, 1e-9);
+    expect(r.unitCount).toBe(2);
+    close(r.actualHours, 1.8, 1e-9);
+  });
+});
+
+describe('需量削减：棘轮下限', () => {
+  it('棘轮下限抬高有效目标并压缩有效削减', () => {
+    const r = must(computeDemandShaving({
+      peakLoadKw: 2000, targetKw: 1400, peakDurationH: 3, dodPct: 90, efficiency: 88,
+      demandPrice: 40, demandMonths: 12, ratchetPct: 60, unitCostPerKwh: 1200, omPct: 1, cyclingDaysPerMonth: 22,
+    }));
+    close(r.ratchetFloor, 1200, 1e-9);
+    close(r.effectiveCut, 600, 1e-9);
+    expect(r.feasible).toBe(true);
+  });
+});
+
+describe('自耗电：平均功率与净效率', () => {
+  it('待机+空调占空+空载求和正确', () => {
+    const r = must(computeAuxiliary({
+      standbyKw: 2, hvacKw: 8, hvacDutyPct: 60, transformerNoLoadKw: 1.5,
+      chargeEff: 94, dischargeEff: 94, dailyThroughputKwh: 1600, electricityPrice: 0.7,
+    }));
+    close(r.auxPower, 2 + 8 * 0.6 + 1.5, 1e-9);
+    close(r.annualAux, (2 + 8 * 0.6 + 1.5) * 8760, 1e-6);
+    expect(r.netRte).toBeLessThan(r.nameplateRte);
+  });
+});
+
+describe('后备时长：正反算互为逆运算', () => {
+  it('反算容量与正算时长一致', () => {
+    const fwd = must(computeBackupRuntime({
+      mode: 'forward', capacityKwh: 1000, loadKw: 400, dodPct: 85, dischargeEff: 90,
+      reservePct: 5, targetHours: 2,
+    }));
+    close(fwd.usable, 1000 * (1 - (85 + 5) / 100), 1e-9);
+    const inv = must(computeBackupRuntime({
+      mode: 'inverse', capacityKwh: 0, loadKw: 400, dodPct: 85, dischargeEff: 90,
+      reservePct: 5, targetHours: fwd.runtime,
+    }));
+    close(inv.requiredCapacity, 1000, 1e-3);
+  });
+});
+
+describe('集装箱占地：台数与面积勾稽', () => {
+  it('6000kWh 按 2000kWh/柜需 3 台', () => {
+    const r = must(computeContainerFootprint({
+      lengthM: 12.19, widthM: 2.44, capacityPerUnit: 2000, totalCapacityKwh: 6000,
+      gapM: 1.5, roadM: 4, doubleRow: false,
+    }));
+    expect(r.count).toBe(3);
+    close(r.installedCap, 6000, 1e-9);
+    expect(r.footprint).toBeGreaterThan(0);
   });
 });

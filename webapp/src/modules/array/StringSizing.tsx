@@ -37,6 +37,7 @@ const DEFAULTS = {
   stringsPerMppt: 5,
   inverterAcKw: 320,
   mpptMaxIsc: 100,
+  bifacialGainPct: 0,
 };
 
 const COPY = {
@@ -62,6 +63,7 @@ const COPY = {
     pullPower: '从「组件功率计算（CTM法）」获取',
     tMin: '当地极限最低温度',
     tMax: '组件工作最高温度（含温升）',
+    tMaxHelp: '可用「组件温度与运行功率模型」由 Tamb/POA/风速算出 Tcell 后填入',
     inverterMaxV: '逆变器最大直流输入电压',
     mpptMin: '逆变器 MPPT 电压下限',
     mpptMax: '逆变器 MPPT 电压上限',
@@ -87,7 +89,9 @@ const COPY = {
     totalStrings: '单台逆变器总接入组串数',
     totalDcKw: '单台逆变器直流总装机容量',
     dcAcRatio: '直流/交流容配比 (DC/AC)',
-    mpptIscActual: '单路 MPPT 并联短路电流',
+    mpptIscActual: '单路 MPPT 并联短路电流（含双面增益）',
+    bifacialGain: '双面电流增益（Isc 放大）',
+    bifacialGainHelp: '双面组件背面增益会放大 Isc，按当地反照率与离地高度取 0～30%，单面组件填 0',
     iscCheck: 'MPPT 短路电流校核 (Isc ≤ Isc,max)',
     kpiRange: '可行串联范围',
     kpiDcAc: '容配比 DC/AC',
@@ -106,7 +110,7 @@ const COPY = {
     iscBadMsg: (actual: number, lim: number) =>
       `单路 MPPT 并联短路电流 ${actual.toFixed(1)} A 超过逆变器允许上限 ${lim.toFixed(1)} A，请减少每路 MPPT 并联串数。`,
     goodMsg: (min: number, max: number) => `可行串联数量范围为 ${min} ～ ${max} 片/串，且当前串联数与 MPPT 电流均满足要求。`,
-    invalidMsg: '输入参数无效：Voc ≥ Vmp > 0、最低温 ≤ 最高温、Vdc,max ≥ MPPTmax ≥ MPPTmin > 0、MPPT 路数/串数/交流功率/Isc 须大于 0。',
+    invalidMsg: '输入参数无效：Voc ≥ Vmp > 0、Voc/Vmp 温度系数必须为负值（漏填负号将按无效拦截）、最低温 ≤ 最高温、Vdc,max ≥ MPPTmax ≥ MPPTmin > 0、MPPT 路数/串数/交流功率/Isc 须大于 0。',
   },
   en: {
     title: 'String Sizing (Modules per String)',
@@ -130,6 +134,7 @@ const COPY = {
     pullPower: 'Pull from "Module Power Calc (CTM)"',
     tMin: 'Local extreme low temperature',
     tMax: 'Module max cell/backsheet temperature',
+    tMaxHelp: 'Compute Tcell with "Module Temperature & Operating Power" from Tamb/POA/wind, then enter it here',
     inverterMaxV: 'Inverter max DC input voltage',
     mpptMin: 'Inverter MPPT voltage lower limit',
     mpptMax: 'Inverter MPPT voltage upper limit',
@@ -155,7 +160,9 @@ const COPY = {
     totalStrings: 'Total strings per inverter',
     totalDcKw: 'Total inverter DC capacity',
     dcAcRatio: 'DC / AC sizing ratio',
-    mpptIscActual: 'Combined Isc per MPPT',
+    mpptIscActual: 'Combined Isc per MPPT (incl. bifacial)',
+    bifacialGain: 'Bifacial current gain (Isc boost)',
+    bifacialGainHelp: 'Rear-side gain inflates Isc; use 0–30% by local albedo/height, 0 for monofacial modules',
     iscCheck: 'MPPT Isc check (Isc ≤ Isc,max)',
     kpiRange: 'Feasible Range',
     kpiDcAc: 'DC/AC Ratio',
@@ -175,7 +182,7 @@ const COPY = {
     iscBadMsg: (actual: number, lim: number) =>
       `Combined MPPT Isc (${actual.toFixed(1)} A) exceeds inverter MPPT Isc,max (${lim.toFixed(1)} A) — reduce parallel strings per MPPT.`,
     goodMsg: (min: number, max: number) => `Feasible string length range: ${min} – ${max} modules/string; target length and MPPT Isc both pass.`,
-    invalidMsg: 'Invalid inputs: require Voc ≥ Vmp > 0, Tmin ≤ Tmax, Vdc,max ≥ MPPTmax ≥ MPPTmin > 0, and positive MPPT/AC/Isc values.',
+    invalidMsg: 'Invalid inputs: require Voc ≥ Vmp > 0, Voc/Vmp temperature coefficients must be NEGATIVE (a missing minus sign is rejected), Tmin ≤ Tmax, Vdc,max ≥ MPPTmax ≥ MPPTmin > 0, and positive MPPT/AC/Isc values.',
   },
 };
 
@@ -201,6 +208,7 @@ export default function StringSizing() {
     stringsPerMppt,
     inverterAcKw,
     mpptMaxIsc,
+    bifacialGainPct,
   } = state;
 
   const applyModulePreset = (p: (typeof MODULE_PRESETS)[number]) => {
@@ -229,14 +237,17 @@ export default function StringSizing() {
   };
 
   const result = useMemo(() => {
+    // 温度系数必须为负：漏填负号会把低温 Voc 算小、最大串联数高估，直接放大过压风险，必须在校验层拦截（不能只靠黄色提示）
     const basicFinite =
       Number.isFinite(voc) &&
       voc > 0 &&
       Number.isFinite(vocCoeff) &&
+      vocCoeff < 0 &&
       Number.isFinite(vmp) &&
       vmp > 0 &&
       voc >= vmp &&
       Number.isFinite(vmpCoeff) &&
+      vmpCoeff < 0 &&
       Number.isFinite(pmp) &&
       pmp > 0 &&
       Number.isFinite(isc) &&
@@ -260,7 +271,10 @@ export default function StringSizing() {
       Number.isFinite(inverterAcKw) &&
       inverterAcKw > 0 &&
       Number.isFinite(mpptMaxIsc) &&
-      mpptMaxIsc > 0;
+      mpptMaxIsc > 0 &&
+      Number.isFinite(bifacialGainPct) &&
+      bifacialGainPct >= 0 &&
+      bifacialGainPct <= 50;
 
     if (!basicFinite) return null;
 
@@ -288,7 +302,7 @@ export default function StringSizing() {
     const totalStrings = Math.round(mpptCount) * Math.round(stringsPerMppt);
     const totalDcKw = stringPowerKw * totalStrings;
     const dcAcRatio = totalDcKw / inverterAcKw;
-    const mpptIscActual = isc * Math.round(stringsPerMppt);
+    const mpptIscActual = isc * (1 + bifacialGainPct / 100) * Math.round(stringsPerMppt);
     const iscOk = mpptIscActual <= mpptMaxIsc;
 
     return {
@@ -314,7 +328,7 @@ export default function StringSizing() {
       mpptIscActual,
       iscOk,
     };
-  }, [voc, vocCoeff, vmp, vmpCoeff, pmp, isc, tMin, tMax, inverterMaxV, mpptMin, mpptMax, selectedCount, mpptCount, stringsPerMppt, inverterAcKw, mpptMaxIsc]);
+  }, [voc, vocCoeff, vmp, vmpCoeff, pmp, isc, tMin, tMax, inverterMaxV, mpptMin, mpptMax, selectedCount, mpptCount, stringsPerMppt, inverterAcKw, mpptMaxIsc, bifacialGainPct]);
 
   useEffect(() => {
     setValue('stringPowerKw', result && Number.isFinite(result.stringPowerKw) ? result.stringPowerKw : null);
@@ -452,6 +466,7 @@ export default function StringSizing() {
               value={tMax}
               onChange={(v) => setField('tMax', v)}
               step={1}
+              help={copy.tMaxHelp}
               rangeHint={{ min: 35, max: 85, message: locale === 'en' ? 'Extreme high cell temperature is typically 35–85 °C' : '组件最高工作温度通常在 35～85 °C 之间' }}
             />
 
@@ -496,6 +511,16 @@ export default function StringSizing() {
               <NumberField label={copy.inverterAcKw} unit="kW" value={inverterAcKw} onChange={(v) => setField('inverterAcKw', v)} step={5} min={1} />
               <NumberField label={copy.mpptMaxIsc} unit="A" value={mpptMaxIsc} onChange={(v) => setField('mpptMaxIsc', v)} step={1} min={5} />
             </div>
+            <NumberField
+              label={copy.bifacialGain}
+              unit="%"
+              value={bifacialGainPct}
+              onChange={(v) => setField('bifacialGainPct', v)}
+              step={1}
+              min={0}
+              max={50}
+              help={copy.bifacialGainHelp}
+            />
           </>
         }
         results={

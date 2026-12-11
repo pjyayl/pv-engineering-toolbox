@@ -14,8 +14,12 @@ interface WebViewWindow {
  * 深色/浅色模式管理：状态持久化到 localStorage，并通过给 <html> 设置 data-theme
  * 属性驱动 App.css 中的 CSS 变量整体切换 —— 同时通知原生桌面宿主（WebView2）同步标题栏外观。
  */
+function isValidTheme(v: unknown): v is ThemeMode {
+  return v === 'light' || v === 'dark';
+}
+
 export function useTheme() {
-  const [theme, setTheme] = useLocalStorage<ThemeMode>(THEME_STORAGE_KEY, 'light');
+  const [theme, setTheme] = useLocalStorage<ThemeMode>(THEME_STORAGE_KEY, 'light', { validate: isValidTheme });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);

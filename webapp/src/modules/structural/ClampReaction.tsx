@@ -55,6 +55,7 @@ const COPY = {
     okMsg: (f: string, r: string) => `单点反力 ${f} kN，每根导轨线荷载 ${r} kN/m，承压与弯曲应力均在许用范围内。`,
     clampOverMsg: (v: string) => `压块处承压应力 ${v} MPa 已超铝合金许用值，建议加大压块接触面积或增加夹点。`,
     glassOverMsg: (v: string) => `板跨弯曲应力 ${v} MPa 超出钢化玻璃许用值，建议增加夹点密度（缩小板跨）或改用更高载荷等级组件。`,
+    pointOverMsg: (v: string) => `单点夹持反力 ${v} kN 已超过 6 kN 单点限值，建议增加夹点数分摊荷载。`,
     countHint: '每块组件仅 2 个夹点，边框与玻璃应力集中明显，工程上极少采用，建议不少于 4 点。',
     kpiPoint: '单点反力',
     kpiRail: '导轨线荷载',
@@ -97,6 +98,7 @@ const COPY = {
     okMsg: (f: string, r: string) => `Reaction ${f} kN per clamp, ${r} kN/m per rail — bearing and bending stresses are within limits.`,
     clampOverMsg: (v: string) => `Bearing stress ${v} MPa exceeds the aluminium allowable — enlarge the clamp contact area or add clamps.`,
     glassOverMsg: (v: string) => `Plate bending stress ${v} MPa exceeds the tempered glass allowable — add clamps (reduce span) or use a higher load-class module.`,
+    pointOverMsg: (v: string) => `Reaction per clamp ${v} kN exceeds the 6 kN per-point limit — add clamps to share the load.`,
     countHint: 'Only 2 clamps per module concentrates stress in the frame and glass; 4 points is the practical minimum.',
     kpiPoint: 'Per clamp',
     kpiRail: 'Rail line load',
@@ -125,6 +127,7 @@ export default function ClampReaction() {
   } = state;
 
   const result = useMemo(() => {
+    // 压块尺寸必须校验：为 0/负数时接触面积为 0，承压会静默算出 0 并误判通过
     const valid =
       Number.isFinite(lengthMm) &&
       lengthMm > 0 &&
@@ -136,27 +139,37 @@ export default function ClampReaction() {
       clampCount >= 2 &&
       Number.isFinite(railCount) &&
       railCount >= 1 &&
+      Number.isFinite(clampLengthMm) &&
+      clampLengthMm > 0 &&
+      Number.isFinite(clampWidthMm) &&
+      clampWidthMm > 0 &&
       Number.isFinite(glassThickness) &&
       glassThickness > 0;
     if (!valid) return { valid: false as const };
 
+    // 安装方向决定夹持间距与导轨分摊宽度的边长口径：
+    // 竖装（1P）夹具沿长边布置，导轨平行长边；横装（1L）则交换长/短边
+    const clampDirMm = layout === 'landscape' ? widthMm : lengthMm;
+    const shareDirMm = layout === 'landscape' ? lengthMm : widthMm;
+
     const areaM2 = (lengthMm * widthMm) / 1e6;
     const totalForceN = designLoadPa * areaM2;
     const pointForceKn = totalForceN / clampCount / 1000;
-    // 每根导轨承担的线荷载：面荷载 × 分摊宽度（按导轨数均分短边方向）
-    const shareWidthM = widthMm / 1000 / Math.max(1, railCount);
+    // 每根导轨承担的线荷载：面荷载 × 分摊宽度（按导轨数均分分摊方向边长）
+    const shareWidthM = shareDirMm / 1000 / Math.max(1, railCount);
     const railLineKnM = (designLoadPa * shareWidthM) / 1000;
-    // 板跨：沿夹持方向的夹点间距 vs 组件短边，取小
-    const clampSpacingMm = lengthMm / Math.max(1, clampCount / 2);
-    const spanMm = Math.min(clampSpacingMm, widthMm);
+    // 板跨：沿夹持方向的夹点间距 vs 垂直方向边长，取小
+    const clampSpacingMm = clampDirMm / Math.max(1, clampCount / 2);
+    const spanMm = Math.min(clampSpacingMm, shareDirMm);
     const spanM = spanMm / 1000;
     const glassStress = (0.5 * designLoadPa * spanM * spanM) / Math.pow(glassThickness / 1000, 2) / 1e6;
-    // 压块承压：单点反力 / 接触面积
+    // 压块承压：单点反力 / 接触面积（已保证接触面积 > 0）
     const contactM2 = (clampLengthMm * clampWidthMm) / 1e6;
-    const clampStress = contactM2 > 0 ? pointForceKn * 1000 / contactM2 / 1e6 : 0;
+    const clampStress = (pointForceKn * 1000) / contactM2 / 1e6;
 
     const okClamp = clampStress <= CLAMP_ALLOW_MPA;
     const okGlass = glassStress <= GLASS_ALLOW_MPA;
+    const okPoint = pointForceKn <= 6;
 
     return {
       valid: true as const,
@@ -169,7 +182,8 @@ export default function ClampReaction() {
       clampStress,
       okClamp,
       okGlass,
-      ok: okClamp && pointForceKn <= 6,
+      okPoint,
+      ok: okClamp && okGlass && okPoint,
     };
   }, [lengthMm, widthMm, designLoadPa, clampCount, railCount, clampLengthMm, clampWidthMm, glassThickness, layout]);
 
@@ -198,7 +212,19 @@ export default function ClampReaction() {
               <NumberField label={copy.widthMm} unit="mm" value={widthMm} onChange={(v) => setField('widthMm', v)} step={1} min={100} />
             </div>
             <div className="calc-row-2col">
-              <NumberField label={copy.moduleKg} unit="kg" value={moduleKg} onChange={(v) => setField('moduleKg', v)} step={0.5} min={0} />
+              <NumberField
+                label={copy.moduleKg}
+                unit="kg"
+                value={moduleKg}
+                onChange={(v) => setField('moduleKg', v)}
+                step={0.5}
+                min={0}
+                help={
+                  locale === 'en'
+                    ? 'For reference only (self-weight share); clamp reactions are driven by the design area load, not module mass'
+                    : '仅作参考（自重占比展示），夹持反力由设计面荷载决定、不含组件自重'
+                }
+              />
               <NumberField
                 label={copy.glassThickness}
                 unit="mm"
@@ -292,7 +318,7 @@ export default function ClampReaction() {
                 label={copy.glassStress}
                 value={result.glassStress.toFixed(1)}
                 unit="MPa"
-                tone="default"
+                tone={result.okGlass ? 'good' : 'bad'}
               />
               <ResultRow label={copy.glassAllow} value={String(GLASS_ALLOW_MPA)} unit="MPa" />
               <ResultRow label={copy.verdict} value={result.ok ? copy.ok : copy.fail} tone={result.ok ? 'good' : 'bad'} />
@@ -300,8 +326,8 @@ export default function ClampReaction() {
                 <ResultMessage tone="good">{copy.okMsg(result.pointForceKn.toFixed(2), result.railLineKnM.toFixed(2))}</ResultMessage>
               ) : null}
               {!result.okClamp ? <ResultMessage tone="bad">{copy.clampOverMsg(result.clampStress.toFixed(1))}</ResultMessage> : null}
-              {!result.okGlass ? <ResultMessage tone="warn">{copy.glassOverMsg(result.glassStress.toFixed(1))}</ResultMessage> : null}
-              {result.pointForceKn > 6 ? <ResultMessage tone="bad">{copy.clampOverMsg(result.clampStress.toFixed(1))}</ResultMessage> : null}
+              {!result.okGlass ? <ResultMessage tone="bad">{copy.glassOverMsg(result.glassStress.toFixed(1))}</ResultMessage> : null}
+              {!result.okPoint ? <ResultMessage tone="bad">{copy.pointOverMsg(result.pointForceKn.toFixed(2))}</ResultMessage> : null}
               {clampCount < 4 ? <ResultMessage tone="warn">{copy.countHint}</ResultMessage> : null}
             </>
           )

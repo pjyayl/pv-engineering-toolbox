@@ -33,6 +33,12 @@ export interface SharedValues {
   siteLatitudeDeg: number | null;
   /** 地面覆盖率 GCR（%），来自"阵列前后排间距" */
   gcrPct: number | null;
+  /** 倾斜面等效峰值小时（h/年，POA/1000），来自"倾斜面辐射量换算（POA）" */
+  poaPeakHours: number | null;
+  /** 系统额定单位产出（kWh/kWp，未扣首年衰减），来自"系统 PR 分项损耗与发电量" */
+  nominalYieldPerKwp: number | null;
+  /** 电池年容量衰减率（%/年），来自"电池循环寿命与衰减模型" */
+  batteryAnnualDegPct: number | null;
 }
 
 export type SharedValuesKey = keyof SharedValues;
@@ -48,6 +54,9 @@ export const defaultSharedValues: SharedValues = {
   designWindKpa: null,
   siteLatitudeDeg: null,
   gcrPct: null,
+  poaPeakHours: null,
+  nominalYieldPerKwp: null,
+  batteryAnnualDegPct: null,
 };
 
 export interface SharedValuesApi {

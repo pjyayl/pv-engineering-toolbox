@@ -70,6 +70,7 @@ const COPY = {
     screwHint: '压型钢板自攻钉承载力强依赖板厚、钉型与波峰/波谷位置，本值仅为经验参考，须以厂家拉拔试验数据为准。',
     okMsg: (s: string) => `安全系数 ${s} ≥ 1.0，锚固抗拔满足要求。`,
     failMsg: (s: string, need: string) => `安全系数 ${s} < 1.0，需加大锚固深度至约 ${need} mm、改用更大规格或增加锚点数量。`,
+    steelFailMsg: (s: string) => `安全系数 ${s} < 1.0，且当前由钢材破坏控制——加大锚固深度无效，请改用更大规格或增加锚点数量。`,
     okKpi: '安全系数',
     kpiCap: '设计承载力',
     kpiVerdict: '判定',
@@ -117,6 +118,7 @@ const COPY = {
     screwHint: 'Capacity depends strongly on sheet thickness, screw type and crest/trough position — empirical only, use manufacturer test data.',
     okMsg: (s: string) => `Safety factor ${s} ≥ 1.0 — anchor tension capacity is adequate.`,
     failMsg: (s: string, need: string) => `Safety factor ${s} < 1.0 — increase embedment to about ${need} mm, use a larger size, or add anchors.`,
+    steelFailMsg: (s: string) => `Safety factor ${s} < 1.0 and steel failure governs — deeper embedment will not help; use a larger size or add anchors.`,
     okKpi: 'Safety factor',
     kpiCap: 'Design capacity',
     kpiVerdict: 'Verdict',
@@ -160,12 +162,32 @@ export default function AnchorPullout() {
     const nRk = Math.min(nCone, nSteel);
     const nRd = nRk / 1.8;
     const safety = nRd / designTension;
-    // 反解所需锚固深度（按混凝土控制）。必须把边距/间距折减一起计入，
-    // 否则在 c1 < 1.5·h_ef 或 s < 3·h_ef 的工况下会把所需深度算小。
-    const reduction = Math.min(edgeF, spaceF);
-    const needHef = Math.pow((designTension * 1.8 * 1000) / (7.0 * Math.sqrt(fcu) * reduction), 2 / 3);
+    // 反解所需锚固深度（按混凝土控制）：边距/间距折减系数随 h_ef 本身变化
+    //（edgeF = c1/(1.5·h_ef)），把折减当常数解出的深度会偏小，故用二分数值求解，
+    // 保证解出的 h_ef 在同一折减口径下恰好满足要求。
+    const targetNrd = designTension; // kN（此处为设计值，未除 1.8 —— 见下方换算）
+    const coneAt = (h: number) => {
+      const raw = (7.0 * Math.sqrt(fcu) * Math.pow(h, 1.5)) / 1000;
+      const rf = Math.min(1, c1 / (1.5 * h));
+      const sf = Math.min(1, spacing / (3 * h));
+      return raw * Math.min(rf, sf);
+    };
+    let needHef: number;
+    if (coneAt(2000) < targetNrd * 1.8) {
+      needHef = 2000; // 超出常规范围，提示值仅作参考上限
+    } else {
+      let lo = 0.001;
+      let hi = 2000;
+      for (let i = 0; i < 200; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (coneAt(mid) / 1.8 >= targetNrd) hi = mid;
+        else lo = mid;
+      }
+      needHef = hi;
+    }
 
-    return { valid: true as const, screw: false, nCone, nSteel, nRk, nRd, safety, ok: safety >= 1, edgeF, spaceF, needHef };
+    const steelGoverns = nSteel < nCone;
+    return { valid: true as const, screw: false, nCone, nSteel, nRk, nRd, safety, ok: safety >= 1, edgeF, spaceF, needHef, steelGoverns };
   }, [designTension, hef, c1, spacing, concreteGrade, boltSize, steelGrade, isScrew, baseThickness]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
@@ -324,6 +346,8 @@ export default function AnchorPullout() {
               <ResultRow label={copy.verdict} value={result.ok ? copy.pass : copy.fail} tone={result.ok ? 'good' : 'bad'} />
               {result.ok ? (
                 <ResultMessage tone="good">{copy.okMsg(result.safety.toFixed(2))}</ResultMessage>
+              ) : result.steelGoverns ? (
+                <ResultMessage tone="bad">{copy.steelFailMsg(result.safety.toFixed(2))}</ResultMessage>
               ) : (
                 <ResultMessage tone="bad">{copy.failMsg(result.safety.toFixed(2), result.needHef.toFixed(0))}</ResultMessage>
               )}

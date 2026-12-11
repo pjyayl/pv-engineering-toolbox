@@ -6,15 +6,17 @@ import { useCalcState } from '../../hooks/useCalcState';
 
 type DeviceType = 'fuse' | 'mccb' | 'mcb';
 
-/** 上下级选择性所需最小额定电流比（工程经验值，同厂产品按厂家选择性配合表为准） */
+/** 上下级选择性所需最小额定电流比（工程经验值，同厂产品按厂家选择性配合表为准）。9 种组合全部列出，避免静默回落到默认值。 */
 const REQUIRED_RATIO: Record<string, number> = {
   'fuse-fuse': 1.6,
   'fuse-mccb': 1.6,
   'fuse-mcb': 1.6,
   'mccb-mccb': 1.5,
   'mccb-mcb': 1.5,
+  'mccb-fuse': 1.6,
   'mcb-mcb': 2.0,
   'mcb-mccb': 2.0,
+  'mcb-fuse': 2.0,
 };
 
 /** gG 熔断器约定熔断电流系数 I2/In（IEC 60269-1: 1.6 In 内不熔断、1.9 In 内熔断） */
@@ -37,7 +39,7 @@ const COPY = {
   zh: {
     title: '上下级保护选择性配合',
     description:
-      '校核上级与下级保护电器的额定电流比是否满足选择性要求（熔断器 ≥1.6:1、断路器 ≥1.5～2:1），并同时判断电流选择性（上级瞬动整定值是否高于下级出口处的预期短路电流）与时间选择性（上级动作时间是否高于下级）。用于汇流箱 → 配电箱 → 箱变的多级配合校核。',
+      '校核上级与下级保护电器的额定电流比是否满足选择性要求（熔断器 ≥1.6:1、断路器 ≥1.5～2:1），并判断电流选择性（上级瞬动整定值是否高于下级出口处的预期短路电流）。本模块不做时间—电流曲线的全段配合（无整定时间输入），时间选择性请以厂家配合曲线为准。用于汇流箱 → 配电箱 → 箱变的多级配合校核。',
     note: '比值法为工程经验判据，只保证额定电流层面的选择性；精确配合应以厂家选择性配合表（含限流型断路器、级联数据）为准。若上下级同为限流型电器，实际所需比值可小于表中值。',
     groupUp: '上级保护',
     groupDown: '下级保护',
@@ -78,7 +80,7 @@ const COPY = {
   en: {
     title: 'Upstream / Downstream Discrimination',
     description:
-      'Verifies that the ratio of upstream to downstream protective device ratings gives discrimination (fuses ≥1.6:1, breakers ≥1.5–2:1), and checks current discrimination (upstream instantaneous setting above the downstream prospective fault current) plus time discrimination. For string combiner → panel → transformer chains.',
+      'Verifies that the ratio of upstream to downstream protective device ratings gives discrimination (fuses ≥1.6:1, breakers ≥1.5–2:1), and checks current discrimination (upstream instantaneous setting above the downstream prospective fault current). Full time–current curve coordination (time grading) is not modelled here — use the manufacturer curves. For string combiner → panel → transformer chains.',
     note: 'The ratio method is a rule of thumb covering rating-level discrimination only; exact coordination requires the manufacturer selectivity tables (current-limiting devices, cascade data). For current-limiting pairs the required ratio may be lower.',
     groupUp: 'Upstream device',
     groupDown: 'Downstream device',
@@ -129,18 +131,22 @@ export default function ProtectionCoordination() {
   const { upType, upIn, upMult, downType, downIn, downMult, ikLocalKa } = state;
 
   const result = useMemo(() => {
+    // 瞬动倍数也必须校验：倍数为 NaN/负数/零会让瞬动电流算出 NaN 或负值却照常显示
     const valid =
-      Number.isFinite(upIn) && upIn > 0 && Number.isFinite(downIn) && downIn > 0 && Number.isFinite(ikLocalKa) && ikLocalKa >= 0;
+      Number.isFinite(upIn) && upIn > 0 &&
+      Number.isFinite(downIn) && downIn > 0 &&
+      Number.isFinite(upMult) && upMult > 0 &&
+      Number.isFinite(downMult) && downMult > 0 &&
+      Number.isFinite(ikLocalKa) && ikLocalKa >= 0;
     if (!valid) return { valid: false as const };
 
     const key = `${upType}-${downType}`;
     const req = REQUIRED_RATIO[key] ?? 2.0;
     const ratio = upIn / downIn;
     const ok = ratio >= req - 1e-9;
-    // 熔断器按熔断系数（gG 约 1.6 In 约定熔断电流）判断电流选择性；
-    // 断路器才用“瞬动整定倍数 × In”。
+    // 熔断器按熔断系数（gG 约 1.6 In 约定熔断电流）判断；断路器用“瞬动整定倍数 × In”。上下级口径一致。
     const upTripKa = upType === 'fuse' ? (upIn * FUSE_FACTOR) / 1000 : (upIn * upMult) / 1000;
-    const downTripKa = (downIn * downMult) / 1000;
+    const downTripKa = downType === 'fuse' ? (downIn * FUSE_FACTOR) / 1000 : (downIn * downMult) / 1000;
     const currentSel = upTripKa >= ikLocalKa;
     const recUp = nextStandard(downIn * req);
 

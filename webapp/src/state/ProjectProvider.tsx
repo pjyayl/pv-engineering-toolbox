@@ -28,6 +28,34 @@ function makeProjectId(): string {
   return `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** 递归清洗单个字段值：丢弃 null/非有限数，对象元素逐字段清洗，数组长度封顶，字符串截断。
+ *  此前数组字段只查 Array.isArray 就原样接受，[null] 或缺字段元素会进入各模块 .every/map 抛错。 */
+function cleanFieldValue(v: unknown, depth = 0): unknown {
+  if (depth > 4) return undefined;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'string') return v.length > 2000 ? v.slice(0, 2000) : v;
+  if (typeof v === 'boolean') return v;
+  if (Array.isArray(v)) {
+    const out: unknown[] = [];
+    for (const item of v.slice(0, 200)) {
+      if (item === null || item === undefined) continue;
+      const clean = cleanFieldValue(item, depth + 1);
+      if (clean !== undefined) out.push(clean);
+    }
+    return out;
+  }
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>).slice(0, 100)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const clean = cleanFieldValue(val, depth + 1);
+      if (clean !== undefined) out[k] = clean;
+    }
+    return out;
+  }
+  return undefined;
+}
+
 function sanitizeCalcState<T extends Record<string, unknown>>(
   saved: Record<string, unknown> | undefined,
   defaults: T,
@@ -38,19 +66,34 @@ function sanitizeCalcState<T extends Record<string, unknown>>(
     const defVal = defaults[key];
     const savVal = saved[key];
     if (savVal === undefined || savVal === null) continue;
+    // 与 defaults 的"形状"对齐：数组须为真数组、数值须为有限数、字符串须为字符串、布尔须为布尔；
+    // 数组内容再经 cleanFieldValue 递归清洗，杜绝 [null]/缺字段元素进入模块计算。
     if (Array.isArray(defVal)) {
-      if (Array.isArray(savVal)) result[key] = savVal;
+      if (Array.isArray(savVal)) {
+        const cleaned = cleanFieldValue(savVal);
+        if (Array.isArray(cleaned)) result[key] = cleaned;
+      }
     } else if (typeof defVal === 'number') {
       if (typeof savVal === 'number' && Number.isFinite(savVal)) result[key] = savVal;
     } else if (typeof defVal === 'boolean') {
       if (typeof savVal === 'boolean') result[key] = savVal;
     } else if (typeof defVal === 'string') {
-      if (typeof savVal === 'string') result[key] = savVal;
+      if (typeof savVal === 'string') result[key] = savVal.length > 2000 ? savVal.slice(0, 2000) : savVal;
     } else if (typeof defVal === 'object' && defVal !== null) {
-      if (typeof savVal === 'object' && !Array.isArray(savVal)) result[key] = savVal;
+      if (typeof savVal === 'object' && !Array.isArray(savVal)) {
+        const cleaned = cleanFieldValue(savVal);
+        if (cleaned && typeof cleaned === 'object' && !Array.isArray(cleaned)) result[key] = cleaned;
+      }
     }
   }
   return result as T;
+}
+
+/** 顶层存储形状校验：结构不对视为损坏，回落默认项目，避免坏结构穿透到渲染层 */
+function isValidProjectStore(v: unknown): v is ProjectStore {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.activeId === 'string' && Array.isArray(o.projects);
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -112,10 +155,14 @@ export interface ProjectApi {
 const ProjectContext = createContext<ProjectApi | null>(null);
 
 export function ProjectProvider({ children }: { children: React.ReactNode }) {
-  const [store, setStore] = useLocalStorage<ProjectStore>(STORAGE_KEY, {
-    activeId: 'default',
-    projects: [createDefaultProject()],
-  });
+  const [store, setStore] = useLocalStorage<ProjectStore>(
+    STORAGE_KEY,
+    {
+      activeId: 'default',
+      projects: [createDefaultProject()],
+    },
+    { validate: isValidProjectStore },
+  );
 
   const projects = useMemo(() => {
     if (!Array.isArray(store?.projects) || store.projects.length === 0) {

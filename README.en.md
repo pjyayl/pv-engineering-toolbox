@@ -1,8 +1,8 @@
-# PV Engineering Toolbox
+﻿# PV Engineering Toolbox
 
 **English** · [中文](README.md)
 
-A collection of offline calculators for PV and battery-storage engineering: **8 categories, 37 calculators**, covering module selection, structural loads, electrical checks and economics end to end. Pure front end — every input and result stays on your machine. No network calls, no uploads, no account.
+A collection of offline calculators for PV and battery-storage engineering: **8 categories, 56 calculators**, covering module selection, structural loads, electrical checks and economics end to end. Pure front end — every input and result stays on your machine. No network calls, no uploads, no account.
 
 > [!NOTE]
 > This is a **preliminary-sizing tool**. It gives you the order of magnitude, the governing limits and the risk points of a project in about ten minutes. It is not a construction-drawing calculation package and does not replace design-office software or manufacturer selection tools. Each calculator states its own assumptions and limits of applicability at the bottom of the page.
@@ -14,7 +14,7 @@ A collection of offline calculators for PV and battery-storage engineering: **8 
 - [Why this exists](#why-this-exists)
 - [Three ways to run it](#three-ways-to-run-it)
 - [Interface](#interface)
-- [Calculator list (37)](#calculator-list-37)
+- [Calculator list (56)](#calculator-list-56)
 - [Three typical workflows](#three-typical-workflows)
 - [Scope, references and limits](#scope-references-and-limits)
 - [Implementation](#implementation)
@@ -58,7 +58,7 @@ Both builds are identical in function — they come from the same front-end bund
 The layout is a two-column split: navigation on the left, the active calculator on the right.
 
 **Left navigation**
-- All 37 calculators listed under 8 categories
+- All 56 calculators listed under 8 categories
 - ⭐ Star the ones you use often — they move to the top
 - An overview page shows the category and calculator counts
 - `Ctrl+K` opens global search: type "wind", "voltage drop" or "IRR" and jump straight there
@@ -88,11 +88,11 @@ The layout is a two-column split: navigation on the left, the active calculator 
 
 ---
 
-## Calculator list (37)
+## Calculator list (56)
 
 The "Basis" column is the code or mechanics behind the model; any simplification is stated in the calculator's own footer note.
 
-### 01 Array & mounting (5)
+### 01 Array & mounting (7)
 
 | Calculator | What it answers | Main inputs | Output |
 |---|---|---|---|
@@ -101,8 +101,10 @@ The "Basis" column is the code or mechanics behind the model; any simplification
 | String sizing | Whether string voltage stays inside the MPPT window at temperature extremes | Module Voc/Vmp and temperature coefficients, record low/high, inverter voltage window | Min/max modules per string, recommended length, max strings |
 | Optimal tilt | Recommended tilt from latitude and the diffuse/direct ratio | Latitude, diffuse fraction | Recommended tilt, loss versus true optimum |
 | Shadow length | Shadow cast by an obstruction of given height through the day | Obstruction height, solar altitude/azimuth, time window | Shadow length per period, required setback |
+| POA irradiance transposition | Horizontal irradiation transposed to the tilted plane (hourly synthesis) | Latitude, tilt, azimuth deviation, GHI/DNI, albedo | Annual POA total, rear POA, tilt gain, beam/diffuse/ground components (HDKR) |
+| Single-axis tracker | Tracking angle, backtracking and wind stow | Latitude, chord/pitch, axis params, time, wind | Ideal/achievable angle, instant gain, stow verdict |
 
-### 02 Structural loads (8)
+### 02 Structural loads (10)
 
 | Calculator | What it answers | Main inputs | Output | Basis |
 |---|---|---|---|---|
@@ -114,8 +116,10 @@ The "Basis" column is the code or mechanics behind the model; any simplification
 | Anchor pull-out / shear | Capacity of chemical or mechanical anchors | Anchor size, embedment, concrete strength, edge/interior spacing, steel strength | Concrete cone capacity, steel capacity, design value, safety factor | JGJ 145-2013, ETAG 001 |
 | Clamp reaction & load sharing | Reaction at each clamp point for a clamped mount | Module size, wind/snow load, clamp positions, rail spacing | Reaction per clamp, line load on rail, bearing stress, glass span stress | Statics + plate theory |
 | Continuous purlin (3–6 spans) | Internal forces and deflection of a multi-span purlin | Number of spans, span, spacing, loads | Support moment coefficients, max stress, deflection ratio | Three-moment equation |
+| Screw pile capacity | Uplift/compression of ground-mount piles | Shaft/helix sizes, embedment, install torque, soil params | Torque & helix ultimates, governing value, safety factors | Torque correlation + helix bearing |
+| Racking seismic quick check | Horizontal seismic action on racking | Intensity, site class, module mass, anchors | Base shear, overturning, per-anchor shear | GB 50011 base-shear |
 
-### 03 Electrical & cables (10)
+### 03 Electrical & cables (14)
 
 | Calculator | What it answers | Main inputs | Output | Basis |
 |---|---|---|---|---|
@@ -129,8 +133,12 @@ The "Basis" column is the code or mechanics behind the model; any simplification
 | Short-circuit thermal withstand | Admissible temperature rise during a fault | Prospective fault current Ik, clearing time t, material/insulation, section | Minimum section S_min, max admissible Ik, verdict | GB 50054: S ≥ √(I²t)/k |
 | Protection discrimination | Selectivity between upstream and downstream devices | Rated currents, trip curves, fault current | Ratio check, current selectivity, time selectivity, suggested upstream rating | GB 50054, IEC 60947 |
 | Lightning protection zone (rolling sphere) | Protected radius of one or two air terminals | Rolling-sphere radius (30/45/60 m), mast height, protected height, horizontal distance | Protected radius r₀/rx, coverage check, minimum mast height | GB 50057-2010 Annex D |
+| Inverter sizing check | Whether DC input and MPPT capability cover the array | DC capacity, AC rating, max DC input, MPPT window/trackers, string data, bifacial gain | DC/AC ratio, DC input margin, string voltage, MPPT Isc/Imp, units needed | GB/T 19964, IEC 62109 |
+| Step & touch voltage | Body-safety voltages under a ground fault | Soil resistivity, fault current, surface treatment, fault duration, grid spacing/depth | GPR, peak step/touch voltages, body tolerance limits, verdict | IEEE 80, GB/T 50065 |
+| Inverter efficiency & reactive | Loading efficiency and reactive dispatch | Rating, efficiency points, active/DC input, target PF | Efficiency, Qmax, achievable PF, margin | Apparent-power circle |
+| PV DC protection | String fuse / SPD / isolator selection | Voc/Isc, parallel strings, cold extreme, candidate specs | Fuse window, required SPD Ucpv, switch verdict | IEC 62548, IEC 61643-31 |
 
-### 04 Yield & efficiency (5)
+### 04 Yield & efficiency (9)
 
 | Calculator | What it answers | Main inputs | Output |
 |---|---|---|---|
@@ -139,6 +147,10 @@ The "Basis" column is the code or mechanics behind the model; any simplification
 | Module power (CTM) | Module output derived from cell efficiency | Cell efficiency, cell count, encapsulation loss, temperature coefficient, cell temperature | Module power, efficiency, power per unit area |
 | DC/AC ratio & clipping | Clipping loss and energy gain from oversizing | DC capacity, inverter capacity, peak sun hours | DC/AC ratio, clipping loss (%), annual yield, AC full-load hours |
 | PR loss breakdown | System efficiency from multiplied loss factors | Temperature, mismatch, wiring, soiling, availability, inverter, transformer, degradation | System PR, first-year yield, largest loss item |
+| Footing concrete volume | Concrete procurement for racking footings | Type (stepped / pile grout / ballast), dimensions, count, density, waste | Volume per footing, total incl. waste, total weight |
+| Module temperature & operating power | Cell temperature and delivered power | Ambient, POA, wind, temp model, γ, incidence | Tcell, operating power, temperature loss | Faiman / NOCT / Sandia |
+| Hourly yield simulation (8760) | Full-year hourly yield & self-consumption | Latitude/tilt, annual GHI/DNI, DC/AC, weather & load shapes | Annual energy, simulated PR, clipping/export loss, self-use rate, monthly table | Sun position + HDKR + inverter curve |
+| Single-diode I-V & hotspot | I-V at conditions and shading loss | Nameplate 4 points, irradiance/temp, shading, bypass diodes | Voc/Isc/Vmp/Imp/Pmp, shading loss, hotspot rise | Five-parameter diode model |
 
 ### 05 Area & bill of materials (4)
 
@@ -155,12 +167,19 @@ The "Basis" column is the code or mechanics behind the model; any simplification
 |---|---|---|---|
 | CO₂ avoidance | Lifetime avoided emissions, with **certificate revenue** | Annual yield, grid emission factor, lifetime, degradation, **certificate price and eligibility share** | Annual avoidance, lifetime avoidance, equivalent trees/coal, **annual certificate revenue** |
 
-### 07 Storage (2)
+### 07 Storage (9)
 
 | Calculator | What it answers | Main inputs | Output |
 |---|---|---|---|
 | Off-grid battery bank | Battery capacity for a stand-alone system | Daily consumption, days of autonomy, depth of discharge, system voltage, efficiency | Required capacity (kWh/Ah), series/parallel count, number of cells |
 | Off-grid array sizing | Matching the array to the battery bank | Daily consumption, peak sun hours, system efficiency, battery capacity | Required array capacity, module count, charge-rate check |
+| Battery cycle life & degradation | Cycle life and annual fade rate | Chemistry, DoD, cycling rate, horizon years | Cycles at DoD, life in years, annual fade | DoD power law + throughput |
+| Storage dispatch & arbitrage | Hourly charge/discharge scheduling | Capacity/power, DoD, efficiencies, TOU windows | Daily/annual arbitrage, eq. cycles, SOC floor hours | Rule-based EMS sim |
+| PCS sizing | PCS unit & parallel configuration | Capacity, target duration, unit rating, grid limit | Required power, unit count, actual duration, grid verdict | Power-energy ratio + overload |
+| Demand shaving | Shaving power & capacity | Peak/target demand, peak duration, demand price, ratchet | Power to shave, required capacity, annual saving, payback | Ratchet-floor basis |
+| Auxiliary consumption & net RTE | Standby/HVAC/no-load consumption | Standby, HVAC power/duty, throughput | Annual aux energy/cost, net RTE | 8760h annualization |
+| Backup runtime | Runtime forward/inverse | Capacity, load, DoD, reserve, target hours | Usable energy, runtime, required capacity | Constant-load basis |
+| Container footprint | Container count & site area | Size preset, total capacity, gap, road, layout | Count, installed cap, area dims, footprint | Fire gap + access road |
 
 ### 08 Economics (2)
 

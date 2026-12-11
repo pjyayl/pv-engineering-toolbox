@@ -1,4 +1,4 @@
-# 架构设计说明
+﻿# 架构设计说明
 
 ## 目录结构
 
@@ -9,7 +9,7 @@ webapp/
 ├── vite.config.ts          构建配置（base: './'，产物可直接静态部署/打开）
 ├── tsconfig.json / tsconfig.node.json
 ├── src/
-│   ├── main.tsx             应用入口，套上 LocaleProvider / SharedValuesProvider 后挂载 <App />
+│   ├── main.tsx             应用入口，五层 Provider（Locale → Toast → Project → CalculationBook → SharedValues）后挂载 <App />
 │   ├── App.tsx               顶层布局：Header + 侧边栏/移动端导航 + 主内容区
 │   ├── App.css                全局样式 + 设计令牌（CSS 变量）
 │   ├── types.ts               CategoryMeta / CalcMeta 类型定义
@@ -23,7 +23,7 @@ webapp/
 │   │   ├── ThemeToggle.tsx     深色/浅色模式切换按钮
 │   │   ├── LanguageToggle.tsx  中/英界面切换按钮
 │   │   ├── CalcToolbar.tsx     计算器页顶部工具条：返回/公式依据/加入计算书/打印导出/收藏
-│   │   ├── FormulaModal.tsx    工程计算公式与规范依据弹窗（覆盖全部 26 个计算器）
+│   │   ├── FormulaModal.tsx    工程计算公式与规范依据弹窗（覆盖全部 56 个计算器）
 │   │   ├── ProjectModal.tsx    项目工作区切换 / 新建 / 导入导出（.pvproj.json）弹窗
 │   │   ├── CalculationBookDrawer.tsx  工程计算书抽屉（排序 / 备注 / 导出 MD·CSV·PDF）
 │   │   └── visuals/            纯 SVG 原理图与数据图表（RowSpacingDiagram、WindDirectionDiagram、
@@ -40,7 +40,7 @@ webapp/
 │   │   ├── translations.ts     中英文案字典（界面框架文案）
 │   │   └── LocaleContext.tsx   useLocale() / localizedTitle()
 │   ├── state/
-│   │   ├── sharedValues.ts         跨计算器共享数值的类型与 Context 定义（9 项联动参数）
+│   │   ├── sharedValues.ts         跨计算器共享数值的类型与 Context 定义（10 项联动参数）
 │   │   ├── SharedValuesProvider.tsx 共享数值的 Provider（localStorage 持久化）
 │   │   ├── ProjectProvider.tsx     多项目工作区状态管理与 .pvproj.json 导入导出
 │   │   └── CalculationBookProvider.tsx 工程计算书归档与排序/备注状态管理
@@ -49,19 +49,21 @@ webapp/
 │   └── modules/
 │       ├── registry.ts         【核心】分类与计算器元数据（id / 中英标题 / 图标 / 搜索关键词）
 │       ├── componentMap.tsx    【核心】calc id → React 组件 的映射表
-│       ├── formulaSpecs.ts     全部 26 个计算器的核心公式、符号定义与参考规范字典
-│       ├── array/ structural/ electrical/ generation/ area/ carbon/ storage/
+│       ├── formulaSpecs.ts     全部 56 个计算器的核心公式、符号定义与参考规范字典
+│       ├── array/ structural/ electrical/ generation/ area/ carbon/ storage/ economics/
 │       │                        各计算器的实现，每个文件一个计算器组件
 │       └── generation/cellDatabase.ts  组件功率计算用到的电池片参数表
+│   └── __tests__/golden-values.test.ts  手算基准值回归测试（35 条）
 ```
 
 ## 核心设计：注册表模式（Registry Pattern）
 
-新增 / 调整计算器只需要改两处，不需要动布局代码：
+新增 / 调整计算器需要改三处注册表，不需要动布局代码：
 
 1. **`modules/registry.ts`**：声明分类、计算器 id、中英标题、搜索关键词。侧边栏、移动端导航、
    总览页、搜索全部从这里读取，不需要分别维护。
 2. **`modules/componentMap.tsx`**：把 `registry.ts` 里的计算器 id 映射到实际的 React 组件。
+3. **`modules/formulaSpecs.ts`**：给 id 加一条公式说明（方程/变量/规范/假设），否则公式弹窗会回落到"缺少公式说明"分支。
 
 `App.tsx` 只认 id：选中某个 id 后从 `componentMap` 取出对应组件渲染，不关心计算器内部实现。
 
@@ -72,9 +74,11 @@ webapp/
 2. 在 `modules/componentMap.tsx` 里加一行 `'xxx-calc-id': XxxCalc`。
 3. 在 `modules/registry.ts` 对应分类的 `calcs` 数组里加一条
    `{ id: 'xxx-calc-id', title: '...', titleEn: '...' }`（可选加 `keywords` 方便搜索命中同义词）。
+4. 在 `modules/formulaSpecs.ts` 里给同一个 id 加一条 `FormulaSpec`（公式/变量/规范/基本假设）。
 
-计算逻辑建议放在组件内的 `useMemo` 里（输入变化即重新计算），保持和现有 26 个计算器一致的写法，
-方便以后统一抽取为独立的纯函数单测。
+计算逻辑：模块应导出纯函数（`export function computeXxx(...)`）并在组件内 `useMemo` 调用，
+同时在 `src/__tests__/golden-values.test.ts` 补手算期望值的回归用例；尚未抽纯函数的内联计算
+仅靠类型检查兜底，修改时注意同步更新公式说明文案。
 
 ## 主题系统（CSS 变量 + 深色模式）
 
@@ -105,12 +109,7 @@ styles/theme.ts 的 colors.xxx  →  var(--pv-xxx)  →  App.css 中 :root / [da
 ```
 
 当输入值超出 `min`/`max` 时，输入框下方会出现黄色提示文案，但**不会阻止输入或计算**——
-这是"经验取值范围"提示，不是强制校验。目前已应用于以下计算器的关键字段：
-`TransformerSizing`（cosφ）、`WindLoad`（体型系数 μs）、`AnnualGeneration`（PR）、
-`OffGridSizing`（η）、`RowSpacing`（纬度）、`GroundingResistance`（利用系数 η）、
-`PanelLoad`（需要系数 Kx、功率因数 cosφ）、`CableTraySizing`（填充率）、
-`DegradationTable`（首年/年衰减率）、`BatteryCapacity`（线路综合效率 η）。
-其余计算器可按相同模式逐个补充合理取值区间。
+这是"经验取值范围"提示，不是强制校验（安全攸关的约束须写在各模块的 `valid` 校验里，例如组串温度系数必须为负）。目前已覆盖大多数计算器的关键字段（全仓 `rangeHint` 约 150 处）。
 
 ## 功能扩展：计算器间数值联动
 
@@ -141,11 +140,11 @@ const { values } = useSharedValues();
 
 ## 功能扩展：可视化示意图
 
-`components/visuals/` 下是纯 SVG 原理图组件（不依赖图表库），接受文字标注作为 props，
-用于把抽象的几何/受力关系可视化。目前有 `RowSpacingDiagram`（阵列间距剖面图）和
-`WindDirectionDiagram`（风荷载作用方向图），分别嵌入在 `RowSpacing.tsx` 和 `WindLoad.tsx`
-的 `CalcPage` 内、`CalcGrid` 之前（用 `.calc-diagram-wrap` 包裹）。新增示意图可参考这两个
-文件的写法：纯几何绘制 + 从父组件传入的实时计算结果做动态标注。
+`components/visuals/` 下是纯 SVG 原理图与数据图表组件（不依赖图表库），接受文字标注作为 props。
+目前有 9 个：`RowSpacingDiagram`、`WindDirectionDiagram`、`StringVoltageGauge`、`ShadingDiagram`、
+`CableDropChart`、`AnnualYieldChart`、`DegradationChart`、`ConduitCrossSectionDiagram`、
+`UtilizationBarGroup`，分别嵌入对应计算器的 `CalcPage` 内、`CalcGrid` 之前（用 `.calc-diagram-wrap` 包裹）。
+新增示意图可参考任一文件的写法：纯几何绘制 + 从父组件传入的实时计算结果做动态标注。
 
 ## 功能扩展：打印 / 导出 PDF
 
@@ -162,22 +161,24 @@ const { values } = useSharedValues();
   `useLocale()`（返回 `{ locale, t, toggleLocale }`），状态持久化到 localStorage；
   `components/LanguageToggle.tsx` 是界面右上角的切换按钮。
 - **分类与计算器导航标题**：`modules/registry.ts` 的 `CategoryMeta`/`CalcMeta` 增加了可选的
-  `titleEn` 字段，全部 7 个分类与 26 个计算器都已填好英文标题，导航处用
+  `titleEn` 字段，全部 8 个分类与 56 个计算器都已填好英文标题，导航处用
   `localizedTitle(locale, title, titleEn)` 选择显示哪个。
-- **计算器详情页**（标题/说明/字段标签/结果文案）：**全部 26 个计算器已完整双语化**。写法是
+- **计算器详情页**（标题/说明/字段标签/结果文案）：**全部 56 个计算器已完整双语化**。写法是
   在组件内定义一个 `COPY = { zh: {...}, en: {...} }` 对象，用
   `const { locale } = useLocale(); const copy = COPY[locale];` 取当前语言的文案，所有
   label/description/unit 都从 `copy.xxx` 读取。新增计算器时请遵循同一模式，保持双语同步维护。
 
 ## 已知限制 / 后续规划
 
-- 当前 26 个计算器的计算逻辑内嵌在各自的组件文件中，尚未拆分成独立的纯函数+单测。
-- 输入范围提示目前覆盖 10 个计算器的关键字段（见上文列表），其余计算器可按 `rangeHint`
-  模式继续补充。
+- 计算逻辑：少数模块已抽出导出纯函数并由 `golden-values.test.ts` 覆盖（风荷载、雪荷载、电缆压降、
+  支架重量、配重、电池容量、现金流，以及新增的 POA 转置、逆变器校核、跨步/接触电压、基础方量）；
+  其余模块仍为组件内 `useMemo` 内联计算，修改公式时须同步更新 `formulaSpecs.ts` 文案与黄金值期望。
+- 输入范围提示（`rangeHint`）只做经验提示、不拦截输入；安全约束必须写进模块的 `valid` 校验。
 - 计算器间联动目前打通了两条链路："组件功率→面积密度/场地布局→年发电量→碳减排量"以及
   "最佳倾角→阵列间距"，其余计算器之间（例如阵列间距的 pitch 结果、组串数量的建议串数）
   如果也想互相引用，可按同样模式扩展 `SharedValues`——注意保持单向产出-消费关系，避免
   两个计算器互相覆盖同一个共享值。
 - 打印导出目前只做了单个计算器页面的导出，暂不支持"把收藏的多个计算器批量导出成一份报告"。
-- 新增计算器时，若希望保持与现有 26 个一致的双语体验，务必同步补充该计算器的 `COPY = {zh,en}`
+- 新增计算器时，若希望保持与现有 41 个一致的双语体验，务必同步补充该计算器的 `COPY = {zh,en}`
   对象，否则会退化为"导航英文、内容中文"的过渡状态。
+- 打印能力已扩展：单个计算器页与计算书抽屉（多条目合并打印/导出 MD·CSV·PDF）均可打印。

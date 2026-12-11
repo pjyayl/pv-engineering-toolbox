@@ -21,6 +21,7 @@ const CITY_PRESETS = [
 
 const DEFAULTS = {
   lat: 34,
+  hemisphere: 'north' as 'north' | 'south',
   bias: 'annual',
   azimuthDeg: 0,
   candidateTilt: 15,
@@ -46,6 +47,9 @@ const COPY = {
     note: '经验公式基于纬度分段拟合，仅为方案阶段快速估算；对比表的“正午平均入射因子”用于直观评估屋面受限采用低倾角时的折损趋势，精确发电量仍应以逐时辐照模拟软件为准。建议倾角与纬度已自动同步。',
     cityPresets: '典型城市纬度预设',
     lat: '当地纬度（绝对值）',
+    hemisphere: '所在半球',
+    hemiNorth: '北半球',
+    hemiSouth: '南半球',
     bias: '设计偏向',
     biasAnnual: '全年发电量最优（默认）',
     biasWinter: '偏重冬季发电（如离网冬季负荷较高）',
@@ -81,6 +85,9 @@ const COPY = {
     note: 'The empirical formula is a planning-stage fit; the noon cosine capture table illustrates relative geometric loss when roof constraints force a lower tilt. Recommended tilt and site latitude are automatically synced.',
     cityPresets: 'Representative city latitude presets',
     lat: 'Site latitude (absolute value)',
+    hemisphere: 'Hemisphere',
+    hemiNorth: 'Northern',
+    hemiSouth: 'Southern',
     bias: 'Design bias',
     biasAnnual: 'Maximize annual generation (default)',
     biasWinter: 'Favor winter generation (e.g. higher off-grid winter load)',
@@ -116,7 +123,7 @@ export default function OptimalTilt() {
   const copy = COPY[locale];
   const { setValue } = useSharedValues();
   const { state, setField, reset } = useCalcState('optimal-tilt', DEFAULTS);
-  const { lat, bias, azimuthDeg, candidateTilt } = state;
+  const { lat, hemisphere, bias, azimuthDeg, candidateTilt } = state;
 
   const isValid =
     Number.isFinite(lat) &&
@@ -143,14 +150,19 @@ export default function OptimalTilt() {
     const tilt = Math.max(0, Math.min(90, base + offset));
     const azimuthAdjTilt = tilt * Math.cos(toRad(azimuthDeg));
 
-    const winterNoon = Math.max(0, 90 - lat - 23.45);
+    // 南半球季节与北半球互换：冬至对应赤纬 +23.45°、夏至对应 −23.45°，正午高度角相应互换
+    const south = hemisphere === 'south';
+    const winterDecl = south ? 23.45 : -23.45;
+    const summerDecl = south ? -23.45 : 23.45;
+
+    const winterNoon = Math.max(0, 90 - lat - Math.abs(winterDecl));
     const equinoxNoon = 90 - lat;
-    const summerNoon = 90 - Math.abs(lat - 23.45);
+    const summerNoon = 90 - Math.abs(lat - Math.abs(summerDecl));
 
     const avgCos = (t: number) => {
-      const w = computeNoonCos(lat, -23.45, t, azimuthDeg);
+      const w = computeNoonCos(lat, winterDecl, t, azimuthDeg);
       const eq = computeNoonCos(lat, 0, t, azimuthDeg);
-      const s = computeNoonCos(lat, 23.45, t, azimuthDeg);
+      const s = computeNoonCos(lat, summerDecl, t, azimuthDeg);
       return { w, eq, s, avg: (w + 2 * eq + s) / 4 };
     };
 
@@ -175,7 +187,7 @@ export default function OptimalTilt() {
     });
 
     return { base, tilt, azimuthAdjTilt, winterNoon, equinoxNoon, summerNoon, candRelPct, table };
-  }, [isValid, lat, bias, azimuthDeg, candidateTilt]);
+  }, [isValid, lat, hemisphere, bias, azimuthDeg, candidateTilt]);
 
   useEffect(() => {
     setValue('tiltAngleDeg', result && Number.isFinite(result.tilt) ? result.tilt : null);
@@ -222,6 +234,15 @@ export default function OptimalTilt() {
               min={0}
               max={90}
               rangeHint={{ min: 0, max: 90, message: locale === 'en' ? 'Latitude must be between 0° and 90°' : '纬度绝对值应处于 0°～90° 之间' }}
+            />
+            <SelectField
+              label={copy.hemisphere}
+              value={hemisphere}
+              onChange={(v) => setField('hemisphere', v as 'north' | 'south')}
+              options={[
+                { value: 'north', label: copy.hemiNorth },
+                { value: 'south', label: copy.hemiSouth },
+              ]}
             />
             <SelectField
               label={copy.bias}

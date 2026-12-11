@@ -37,9 +37,44 @@ export interface CalculationBookApi {
 
 const CalculationBookContext = createContext<CalculationBookApi | null>(null);
 
+const MAX_ENTRIES_PER_PROJECT = 200;
+
+function isValidBookItem(v: unknown): v is CalculationBookItem {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.label === 'string' && typeof o.value === 'string' && o.label.length <= 200 && o.value.length <= 500;
+}
+
+function isValidBookEntry(v: unknown): v is CalculationBookEntry {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.id === 'string' &&
+    typeof o.projectId === 'string' &&
+    typeof o.calcId === 'string' &&
+    typeof o.title === 'string' &&
+    typeof o.categoryTitle === 'string' &&
+    typeof o.note === 'string' &&
+    typeof o.createdAt === 'string' &&
+    Array.isArray(o.inputs) &&
+    Array.isArray(o.results) &&
+    o.inputs.every(isValidBookItem) &&
+    o.results.every(isValidBookItem) &&
+    (o.titleEn === undefined || typeof o.titleEn === 'string') &&
+    (o.categoryTitleEn === undefined || typeof o.categoryTitleEn === 'string') &&
+    (o.summary === undefined || typeof o.summary === 'string')
+  );
+}
+
+function isValidEntryList(v: unknown): v is CalculationBookEntry[] {
+  return Array.isArray(v) && v.every(isValidBookEntry);
+}
+
 export function CalculationBookProvider({ children }: { children: React.ReactNode }) {
   const { activeProjectId } = useProjects();
-  const [allEntries, setAllEntries] = useLocalStorage<CalculationBookEntry[]>(STORAGE_KEY, []);
+  const [allEntries, setAllEntries] = useLocalStorage<CalculationBookEntry[]>(STORAGE_KEY, [], {
+    validate: isValidEntryList,
+  });
 
   const entries = useMemo(
     () => allEntries.filter((e) => e.projectId === activeProjectId),
@@ -52,10 +87,16 @@ export function CalculationBookProvider({ children }: { children: React.ReactNod
         ...draft,
         id: `cb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         projectId: activeProjectId,
-        note: draft.note ?? '',
+        note: (draft.note ?? '').slice(0, 500),
         createdAt: new Date().toISOString(),
       };
-      setAllEntries((prev) => [...prev, entry]);
+      // 容量护栏：单项目条目上限 200 条，防止计算书无限增长撑满 localStorage 配额后静默丢数据
+      setAllEntries((prev) => {
+        const mine = prev.filter((e) => e.projectId === activeProjectId);
+        const others = prev.filter((e) => e.projectId !== activeProjectId);
+        const trimmed = mine.length >= MAX_ENTRIES_PER_PROJECT ? mine.slice(mine.length - MAX_ENTRIES_PER_PROJECT + 1) : mine;
+        return [...others, ...trimmed, entry];
+      });
       return entry;
     },
     [activeProjectId, setAllEntries],

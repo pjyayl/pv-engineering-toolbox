@@ -16,6 +16,12 @@ desktop/build/
 .DS_Store
 Thumbs.db
 
+# Agent tooling state (local only)
+.commandcode/
+
+# 单文件导出脚本的暂存输出目录（write:false 时不落盘，仍显式忽略防误提交）
+webapp/dist-singlefile/
+
 # Local build artefacts (also published on Releases)
 dist/
 

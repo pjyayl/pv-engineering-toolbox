@@ -80,7 +80,7 @@ const COPY = {
     treeUnit: '棵/年',
     eqHouseholds: '等效满足家庭年用电',
     householdUnit: '户',
-    invalidInput: '请输入有效非负数值：年发电量 ≥ 0，排放因子 ≥ 0，标准煤系数 ≥ 0，碳价 ≥ 0，运行年限 1～40 年。',
+    invalidInput: '请输入有效非负数值：年发电量 ≥ 0，排放因子 ≥ 0，标准煤系数 ≥ 0，碳价与绿证单价 ≥ 0，绿证比例在 [0, 100]，运行年限 1～40 年。',
   },
   en: {
     greenCertGroup: 'Green certificates / CCER',
@@ -132,7 +132,7 @@ const COPY = {
     treeUnit: 'trees/yr',
     eqHouseholds: 'Equivalent households powered',
     householdUnit: 'homes',
-    invalidInput: 'Enter valid inputs: generation ≥ 0, emission factor ≥ 0, coal factor ≥ 0, carbon price ≥ 0, lifetime 1–40 years.',
+    invalidInput: 'Enter valid inputs: generation ≥ 0, emission factor ≥ 0, coal factor ≥ 0, carbon & certificate prices ≥ 0, certificate ratio in [0, 100], lifetime 1–40 years.',
   },
 };
 
@@ -158,7 +158,12 @@ export default function CarbonReduction() {
       annualDegPct >= 0 &&
       annualDegPct < 20 &&
       Number.isFinite(carbonPriceCny) &&
-      carbonPriceCny >= 0;
+      carbonPriceCny >= 0 &&
+      Number.isFinite(greenCertPrice) &&
+      greenCertPrice >= 0 &&
+      Number.isFinite(greenCertRatio) &&
+      greenCertRatio >= 0 &&
+      greenCertRatio <= 100;
     if (!valid) return null;
 
     const years = Math.round(lifetimeYears);

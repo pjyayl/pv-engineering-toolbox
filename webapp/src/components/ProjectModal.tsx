@@ -56,6 +56,13 @@ export default function ProjectModal({
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    // 大小护栏：工程文件正常在数十 KB 级，超过 2 MB 直接拒绝，避免整文件读入冻结页面/撑爆配额
+    const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+    if (file.size > MAX_IMPORT_BYTES) {
+      showToast(t.projectImportTooLargeToast, 'bad');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const res = importProjectJson(String(reader.result ?? ''));
@@ -64,6 +71,9 @@ export default function ProjectModal({
       } else {
         showToast(t.projectImportErrorToast, 'bad');
       }
+    };
+    reader.onerror = () => {
+      showToast(t.projectImportErrorToast, 'bad');
     };
     reader.readAsText(file, 'utf-8');
     e.target.value = '';

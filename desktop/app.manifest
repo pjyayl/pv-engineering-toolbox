@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <!-- 版本号须与 webapp/package.json 同步（当前 1.0.1.0），见 resource.rc 头注释 -->
   <assemblyIdentity
-    version="2.0.0.0"
+    version="1.0.1.0"
     processorArchitecture="amd64"
     name="PVEngineeringToolbox.Desktop"
     type="win32"

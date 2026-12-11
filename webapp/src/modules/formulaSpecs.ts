@@ -923,9 +923,9 @@ export const formulaSpecs: Record<string, FormulaSpec> = {
     equations: [
       'E_usable = C · DoD,   CAPEX = C · c_unit',
       'daily = E_usable · p_peak − (E_usable / η_rt) · p_valley',
-      'annual = daily · n_cycles · 365 + P_cut · p_demand · m_demand',
-      'payback = CAPEX / (annual − OM),   IRR from net_y = annual·0.98^(y−1) − OM',
-      'LCOS = Σ(OM/(1+i)^y) / Σ(E_y/(1+i)^y)',
+      'annual = daily · n_cycles · days_per_year + P_cut · p_demand · months',
+      'payback: 累计 Σ net_y ≥ CAPEX 的年份（net_y 含 2% 年衰减，与 IRR 同口径）',
+      'LCOS = (CAPEX + Σ(OM + charge_cost)/(1+i)^y) / Σ(E_y/(1+i)^y)，charge_cost 为谷段充电购电成本现值',
     ],
     variables: {
       zh: [
@@ -941,8 +941,359 @@ export const formulaSpecs: Record<string, FormulaSpec> = {
     },
     standards: ['GB/T 36547-2018', 'NB/T 33015', 'IEC 62933-2-1'],
     assumptions: {
-      zh: '按峰谷套利+需量削减的年收益模型，容量按每年 2% 衰减；不含电池更换、辅助用电、容量补偿与需求响应收益。循环次数超过 8000 次时提示寿命风险。',
-      en: 'Annual revenue model combining peak-valley arbitrage and demand-charge reduction, with 2%/yr capacity fade. Battery replacement, auxiliary consumption, capacity payments and demand-response revenue are excluded. A lifetime-risk warning appears above 8000 cycles.',
+      zh: '按峰谷套利+需量削减的年收益模型，容量按每年 2% 衰减；不含电池更换、辅助用电、容量补偿与需求响应收益。循环次数超过 8000 次时提示寿命风险；每日循环所需满功率小时超过 24 h 时判为物理不可实现并警告收益高估。',
+      en: 'Annual revenue model combining peak-valley arbitrage and demand-charge reduction, with 2%/yr capacity fade. Battery replacement, auxiliary consumption, capacity payments and demand-response revenue are excluded. A lifetime-risk warning appears above 8000 cycles; if full-power hours exceed 24 h/day the arbitrage is flagged as physically overstated.',
+    },
+  },
+  'poa-irradiance': {
+    equations: [
+      'DHI = GHI − DNI,   A = √(DNI/GHI)（各向异性指数）',
+      'Rb ≈ cos(φ − β·cosγ) / cosφ（年等效几何因子，γ 为方位偏差）',
+      'E_sky = DHI · [(1−A)(1+cosβ)/2 + A·Rb]，E_horizon = DHI · A · (1−cosβ)/2 · 2·sin³(β/2)',
+      'E_ground = GHI · albedo · (1−cosβ)/2,   POA = DNI·Rb + E_sky + E_horizon + E_ground',
+    ],
+    variables: {
+      zh: [
+        'GHI/DNI/DHI：水平年总/直射/散射辐射量 (kWh/m²·年)，POA：倾斜面年辐射量',
+        'φ：纬度，β：倾角，γ：方位偏差（均取绝对值口径），albedo：地面反射率',
+      ],
+      en: [
+        'GHI/DNI/DHI: annual horizontal global/direct/diffuse irradiation (kWh/m²·yr); POA: plane-of-array annual total',
+        'φ: latitude, β: tilt, γ: azimuth deviation (magnitudes), albedo: ground reflectance',
+      ],
+    },
+    standards: ['HDKR (Hay-Davies-Klucher-Reindl)', 'GB/T 51149', 'IEC 61724-1'],
+    assumptions: {
+      zh: '年总量口径的 HDKR 简化转置：Rb 用正午几何年等效近似，地平带亮斑按 HDKR 的 f·sin³(β/2) 项折算；适合方案阶段倾角/方位敏感性对比，精确结果须以逐时气象数据模拟为准。',
+      en: 'Annual HDKR simplified transposition: Rb uses a noon-geometry annual equivalent and horizon brightening follows the HDKR f·sin³(β/2) term. Suitable for planning-stage tilt/azimuth sensitivity; use hourly weather data for production-grade results.',
+    },
+  },
+  'inverter-sizing': {
+    equations: [
+      'ratio = P_DC / P_AC,   dcMargin = P_DC,max / P_DC',
+      'V_string = N · Vmp,   I_MPPT = n_strings · (Isc or Imp) · (1 + bifacial%)',
+      'units = ceil(P_DC / P_DC,max)',
+    ],
+    variables: {
+      zh: [
+        'P_DC / P_AC：直流装机与逆变器交流额定 (kW)，P_DC,max：最大直流输入功率',
+        'N：每串组件数，Vmp/Isc/Imp：组件工作电压与电流，bifacial%：双面增益',
+      ],
+      en: [
+        'P_DC / P_AC: DC capacity and inverter AC rating (kW); P_DC,max: max DC input power',
+        'N: modules per string; Vmp/Isc/Imp: module operating voltage/currents; bifacial%: bifacial gain',
+      ],
+    },
+    standards: ['GB/T 19964', 'IEC 62109', 'NB/T 32004'],
+    assumptions: {
+      zh: '组串电压按 STC Vmp 乘串数估算（未计温度系数，精确校核见「组串数量计算」）；双面增益只放大电流不放大电压；容配比超限的削峰损失须结合当地限发政策判断，不在本工具内建模。',
+      en: 'String voltage uses STC Vmp × count (see String Sizing for temperature-corrected checks); bifacial gain inflates current only; clipping loss at high DC/AC must be judged against local curtailment policy and is not modelled here.',
+    },
+  },
+  'grounding-touch-voltage': {
+    equations: [
+      'E_step,lim = (1000 + 6·Cs·ρs) · k_b / √ts,   E_touch,lim = (1000 + 1.5·Cs·ρs) · k_b / √ts',
+      '（k_b = 0.116（50 kg）或 0.157（70 kg），IEEE 80 人体耐受电流系数；Cs 为表层折减系数）',
+      'E_grad ≈ (ρ·If / (2π·re)) · (2h/D) · k_s,   E_touch ≈ 1.4 · E_grad,   GPR = If · Rg',
+    ],
+    variables: {
+      zh: [
+        'ρ / ρs：土壤电阻率与表层电阻率 (Ω·m)，If：入地故障电流 (A)，ts：故障时长 (s)',
+        'D：网格间距，h：埋深，Rg：接地网电阻，GPR：地电位升，Cs/k_s：表层折减/修正系数',
+      ],
+      en: [
+        'ρ / ρs: soil and surface resistivity (Ω·m); If: ground fault current (A); ts: fault duration (s)',
+        'D: grid spacing; h: burial depth; Rg: grid resistance; GPR: ground potential rise; Cs/k_s: surface factors',
+      ],
+    },
+    standards: ['IEEE Std 80', 'GB/T 50065', 'DL/T 621'],
+    assumptions: {
+      zh: '方案级简化：等效环形源估算地表电位梯度峰值，接触电压取跨步梯度的 1.4 倍；实际矩形网格导体附近梯度更高。正式设计须按规范逐格计算并以现场测试验证。',
+      en: 'Planning-level simplification: an equivalent ring source estimates the surface gradient peak, touch voltage taken as 1.4× the step gradient. Real rectangular grids peak higher near conductors — final design follows the standard cell-by-cell method plus field tests.',
+    },
+  },
+  'storage-dispatch': {
+    equations: [
+      'SOC(t+1) = SOC(t) + Pchg·ηchg − Pdis/ηdis（小时步进，谷充峰放规则）',
+      '日净收益 = Σ峰段放电·ppeak − Σ谷段充电·pvalley，能量受容量/DoD/功率约束截断',
+    ],
+    variables: {
+      zh: ['SOC：荷电状态，DoD：可用深度，ηchg/ηdis：充放效率，时窗：峰谷小时区间字符串'],
+      en: ['SOC: state of charge; DoD: usable depth; ηchg/ηdis: charge/discharge efficiency; windows: peak/valley hour ranges'],
+    },
+    standards: ['GB/T 36547', 'IEC 62933'],
+    assumptions: {
+      zh: '规则型调度（谷充峰放）逐时仿真，未含现货预测与需量耦合；平段不动。',
+      en: 'Rule-based (valley-charge/peak-discharge) hourly simulation without spot forecasting or demand coupling; flat periods idle.',
+    },
+  },
+  'pcs-sizing': {
+    equations: [
+      'P要求 = E可用 / t放电，E可用 = C·DoD；台数 = ceil(P要求 / 单机额定)',
+      '实际时长 = E可用 / (台数×单机额定)，过载裕度按短时过载倍数折算',
+    ],
+    variables: {
+      zh: ['C 比率 = P要求/额定容量（1/h），并网限额为并网点合同容量'],
+      en: ['C-rate = Prequired / rated capacity (1/h); grid limit = contracted connection capacity'],
+    },
+    standards: ['GB/T 19964（PCS 部分）', 'IEC 62109'],
+    assumptions: {
+      zh: '功率按可用能量/目标时长配置；并网超限须限功率或扩容，工具仅作校核提示。',
+      en: 'Power sized from usable energy over target duration; grid over-limit needs curtailment or expansion — check only.',
+    },
+  },
+  'demand-shaving': {
+    equations: [
+      'P削 = P峰 − P目标，E可用 = P削·t峰/(ηdis)，额定容量 = E可用/DoD',
+      '棘轮下限 = P峰×棘轮比例，有效削减 = P峰 − max(P目标, 棘轮下限)，月省 = 有效削减×需量电价',
+    ],
+    variables: {
+      zh: ['棘轮：计费需量不低于过去 11 个月最高需量的约定比例'],
+      en: ['Ratchet: billed demand floored at a contracted share of the prior-11-month maximum'],
+    },
+    standards: ['GB/T 36547（需量管理）'],
+    assumptions: {
+      zh: '按恒定峰段时长口径；棘轮下限使目标过低时有效削减归零，界面显式判定。',
+      en: 'Constant peak-duration basis; ratchet floor zeroes effective shaving when the target is too low — flagged in the UI.',
+    },
+  },
+  'auxiliary-consumption': {
+    equations: [
+      'Paux = P待机 + PHVAC·占空比 + P空载，年自耗 = Paux×8760',
+      '净往返效率 = ηchg·ηdis − 年自耗/年吞吐（折算为百分点）',
+    ],
+    variables: {
+      zh: ['吞吐：年充+放总电量，自耗占比 = 年自耗/年吞吐'],
+      en: ['Throughput: annual charge+discharge energy; aux share = annual aux / annual throughput'],
+    },
+    standards: ['IEC 62933'],
+    assumptions: {
+      zh: '空调占空比为年均近似，极端气候须按月修正；自耗按充电量分摊折算净效率。',
+      en: 'HVAC duty is an annual average (correct monthly in extreme climates); aux energy allocated per charge throughput.',
+    },
+  },
+  'backup-runtime': {
+    equations: [
+      '可用能量 = C·(1 − DoD下限 − 保留裕度)，时长 = 可用×ηdis / 负载',
+      '反算：所需可用 = 目标时长×负载/ηdis，所需额定 = 所需可用/可用份额',
+    ],
+    variables: {
+      zh: ['保留裕度：-discharge 结束时仍保留的 SOC 安全垫'],
+      en: ['Reserve: SOC safety pad retained at end of discharge'],
+    },
+    standards: ['GB/T 36547'],
+    assumptions: {
+      zh: '恒定负载口径；实际负荷曲线须逐时积分，低温容量折减未内建。',
+      en: 'Constant-load basis; integrate hourly profiles for real curves; cold capacity derating excluded.',
+    },
+  },
+  'container-footprint': {
+    equations: [
+      '台数 = ceil(总容量/单柜容量)，设备区长 = 每排台数×柜长 + (台数−1)×柜距',
+      '总占地 = 设备区长 × (柜宽+道路)（双排时宽度含两排柜+间距）',
+    ],
+    variables: {
+      zh: ['柜距含防火/散热通道，道路宽为环形检修道单侧宽'],
+      en: ['Gap covers fire/cooling access; road is the per-side perimeter access width'],
+    },
+    standards: ['GB 51048', '厂家布置手册'],
+    assumptions: {
+      zh: '单柜容量按典型液冷柜；不含升压舱/PCS 舱/消防占地，须另计。',
+      en: 'Per-unit capacity is a typical liquid-cooled cabinet; transformer/PCS/fire land excluded and added separately.',
+    },
+  },
+  'seismic-check': {
+    equations: [
+      'Geq = Σ(m_i·g)，FEk = β·αmax·κsite·Geq·(1 + 0.2ζ)（底部剪力法简化）',
+      'M倾覆 = FEk · h，单锚剪力 = FEk / n锚，抗剪参考 = 0.6 × 单锚抗拔设计值',
+    ],
+    variables: {
+      zh: ['αmax：水平地震影响系数最大值，κsite：场地类别系数，ζ：顶点附加系数，β：第一振型参与系数'],
+      en: ['αmax: max horizontal seismic coefficient; κsite: site-class factor; ζ: top-mass factor; β: first-mode participation'],
+    },
+    standards: ['GB 50011', 'GB 50797（抗震章节）'],
+    assumptions: {
+      zh: '底部剪力法方案级简化：ζ=0.75、β=0.8 为支架类结构常用近似；αmax 由烈度查表后乘场地系数。精细设计须反应谱振型分解。',
+      en: 'Equivalent-static simplification: ζ=0.75, β=0.8 are common racking approx.; αmax from intensity table × site factor. Final design needs modal response-spectrum analysis.',
+    },
+  },
+  'single-diode': {
+    equations: [
+      'I = Iph − I0·[exp((V+I·Rs)/(n·Ns·Vt)) − 1] − (V+I·Rs)/Rsh',
+      'Iph = Isc·(G/1000)·[1+α(T−25)]，Voc/Isc 工况点由铭牌温度系数与对数辐照项给出',
+      '热斑：被遮子串旁路导通，Vloss = n_hit·(Vsub + Vdiode)，Ploss = Vloss·Imp',
+    ],
+    variables: {
+      zh: ['Iph：光生电流，I0：反向饱和电流，Rs/Rsh：串/并联电阻，n：理想因子，Ns：串联片数，Vt：热电压'],
+      en: ['Iph: photocurrent; I0: saturation current; Rs/Rsh: series/shunt resistance; n: ideality; Ns: series cells; Vt: thermal voltage'],
+    },
+    standards: ['IEC 61853', 'single-diode model (De Soto et al.)'],
+    assumptions: {
+      zh: '五参数由铭牌四点 + n 标定（Rs 由 MPP 方程二分、Rsh 取归一经验值），精度为方案级；热斑按旁路钳位简化，温升需热阻模型另行评估。',
+      en: 'Five parameters calibrated from four nameplate points plus n (Rs bisected at MPP, Rsh normalized empirical); planning-grade accuracy. Hotspot assumes bypass clamping; rise needs a thermal-resistance model.',
+    },
+  },
+  'screw-pile': {
+    equations: [
+      '扭矩法：Qu,torque = Kt · Tinstall（抗拔）',
+      '叶片承压（粘土）：Qc = ΣAhelix · Nc · cu + 侧摩阻，Nc≈9；抗拔取 0.8 倍',
+      '叶片承压（砂土）：Qc = ΣAhelix · (γ·H·(Nq−1)) + 侧摩阻，Nq = e^(πtanφ)·tan²(π/4+φ/2)；抗拔取 0.75 倍',
+      '控制值取小：抗拔 min(扭矩法, 叶片法)，安全系数 ≥1.5 为合格（方案级）',
+    ],
+    variables: {
+      zh: [
+        'Kt：扭矩系数 (m⁻¹，粘土 10～12、砂土 7～9)，Tinstall：安装扭矩 (N·m)',
+        'Ahelix：叶片净投影面积，cu：不排水抗剪强度，φ：有效内摩擦角，H：埋深',
+      ],
+      en: [
+        'Kt: torque factor (m⁻¹, ≈10–12 clay, 7–9 sand); Tinstall: installation torque (N·m)',
+        'Ahelix: net helix projected area; cu: undrained shear strength; φ: effective friction angle; H: embedment',
+      ],
+    },
+    standards: ['ASCE helical pile manual', 'JGJ 94（类比）'],
+    assumptions: {
+      zh: '双轨取小：扭矩法须现场拉拔试验标定 Kt；叶片法为端承类比简化，未计群桩与蠕变。',
+      en: 'Dual-track minimum: Kt must be calibrated by field pull-out tests; helix method is an end-bearing analogy without group/creep effects.',
+    },
+  },
+  'battery-degradation': {
+    equations: [
+      'N(DoD) = Nref · (DoDref/DoD)^k（k：LFP≈1.7，铅酸≈1.3）',
+      '寿命年限 = N(DoD) / (日循环 × 年天数)，年循环衰减 = (100−SOH_EOL)·年循环/N(DoD)',
+      '年总衰减 = 循环衰减 + 日历衰减；累计吞吐 = 年循环 × 评估年限',
+    ],
+    variables: {
+      zh: ['Nref：标称循环数，DoDref/DoD：参考/运行放电深度，SOH_EOL：寿命终止健康度'],
+      en: ['Nref: rated cycles; DoDref/DoD: reference/operating depth of discharge; SOH_EOL: end-of-life state of health'],
+    },
+    standards: ['IEC 62620', 'GB/T 36276'],
+    assumptions: {
+      zh: '幂律为经验式，温度/倍率加速因子未内建；线性插值到 EOL 为保守近似，深循环与浅循环的损伤非线性由 k 捕获。',
+      en: 'Power law is empirical (temperature/rate acceleration excluded); linear fade to EOL is conservative, depth non-linearity captured by k.',
+    },
+  },
+  'dc-protection': {
+    equations: [
+      'Voc(Tmin) = Voc,STC·[1 + βVoc·(Tmin−25)/100]，Voc,collector = Nmod·Voc(Tmin)',
+      '熔断器窗口：1.25·Isc,eff·(N−1) < In,fuse < min(组件最大串联熔断额定, 电缆 Iz)',
+      'SPD：Ucpv ≥ 1.2·Voc,collector（IEC 61643-31）；隔离开关 DC-PV1+ 且 Une ≥ Voc,collector',
+    ],
+    variables: {
+      zh: [
+        'Isc,eff：含双面增益的短路电流，N：并联组串数，In,fuse：拟选熔断器额定，Iz：电缆载流量',
+        'Ucpv：SPD 持续工作电压，Voc,collector：整串低温开路电压',
+      ],
+      en: [
+        'Isc,eff: short-circuit current incl. bifacial gain; N: parallel strings; In,fuse: candidate fuse rating; Iz: cable ampacity',
+        'Ucpv: SPD continuous operating voltage; Voc,collector: whole-string cold open-circuit voltage',
+      ],
+    },
+    standards: ['IEC 62548', 'IEC 61643-31', 'GB/T 16895 / IEC 60947-3 (DC-PV)'],
+    assumptions: {
+      zh: '反向倒灌按 (N−1) 路健康组串折算，双面增益只放大 Isc；熔断器动作特性与 SPD 通流容量按厂家规格与当地雷等级另行选型。',
+      en: 'Reverse backfeed credited to the (N−1) healthy strings; bifacial gain inflates Isc only. Fuse characteristics and SPD discharge rating follow datasheets and the local lightning level.',
+    },
+  },
+  'inverter-curve-reactive': {
+    equations: [
+      '负载率 x = Pdc / Srated, η(x) 二次曲线（5% 点 η5、50% 点 η50/峰值 ηpk 标定，峰值点 xopt≈0.5）',
+      'Qmax = √(Srated² − P²)，Qreq = P·tan(acos(PFtarget))，可达 PF 下限 = P/Srated',
+    ],
+    variables: {
+      zh: ['Srated：交流额定视在功率 (kVA)，P：有功输出 (kW)，Q：无功 (kvar)，x：负载率'],
+      en: ['Srated: AC rated apparent power (kVA); P: active output (kW); Q: reactive power (kvar); x: loading ratio'],
+    },
+    standards: ['GB/T 19964', 'IEC 62109'],
+    assumptions: {
+      zh: '无功能力按视在容量圆，未计电流/直流电压耦合限幅；效率曲线为三点标定的负载率二次近似，精确值以厂家效率曲线图为准。',
+      en: 'Reactive capability follows the apparent-power circle without current/DC-voltage coupling limits; efficiency is a three-point loading-ratio quadratic — use the manufacturer curve for final design.',
+    },
+  },
+  'single-axis-tracker': {
+    equations: [
+      'θideal = atan2(sinAz·cosAlt, sinAlt) + 转轴倾角修正（水平南北轴简化式）',
+      '回溯：θbt = acos(min(1, pitch/(chord·sinAlt)))；实际角 = clamp(θideal, ±θbt, ±55° 机械限位)',
+      '瞬时增益 = cosθ跟踪 / cosθ固定30° − 1（直射几何口径）',
+    ],
+    variables: {
+      zh: ['Alt/Az：太阳高度角/方位角，chord：组件弦长，pitch：排距，θbt：回溯约束角'],
+      en: ['Alt/Az: solar altitude/azimuth; chord: row width; pitch: tracker pitch; θbt: backtracking limit angle'],
+    },
+    standards: ['GB 50797（跟踪章节）'],
+    assumptions: {
+      zh: '水平单轴简化几何；回溯只在低太阳角清晨/傍晚起作用；增益为瞬时直射几何值，年增益须经逐时模拟按散射占比折减；停机角与阈值以厂家手册为准。',
+      en: 'Horizontal single-axis simplified geometry; backtracking acts only at low morning/evening sun; gain is instantaneous beam geometry — annual gain must be derated by diffuse share via hourly simulation; stow angle/threshold per manufacturer manual.',
+    },
+  },
+  'hourly-simulation': {
+    equations: [
+      '逐时：太阳位置 → Erbs 分解（Kt→Kd）→ HDKR 转置（+背面各向同性视因子）→ IAM',
+      'Tcell = Tamb(t) + POA/(25 + 6.84·WS)（Faiman），Tamb(t) = T̄amb + A·sin(2π(d−105)/365)·sign(φ)',
+      'Pdc = Pdc,stc·(POAeff/1000)·[1+γ(Tcell−25)]·(1−Lsoil)(1−Lavail)，Pdc ≤ 1.15·Pac（逆变器过载上限近似）',
+      'ηinv(x) 负载率二次曲线（x=Pdc/Pac，峰值点 xopt=0.5，5% 负载点 ηmin 插值）；Pac = min(Pdc·η, 出口限额)',
+      '自发自用率 = Σmin(Pac(t), Pload(t)) / ΣPac(t)，负荷形状因子按年用电量归一',
+    ],
+    variables: {
+      zh: [
+        'GHI/DNI：年总量标定值，Kt：晴空指数，Kd：散射比（Erbs），POAeff：含 IAM 与背面增益的有效辐照',
+        'Pac：逆变器交流额定，出口限额：并网点最大送出功率，Lsoil/Lavail：污损与可用率损耗',
+      ],
+      en: [
+        'GHI/DNI: annual calibration totals; Kt: clearness index; Kd: diffuse fraction (Erbs); POAeff: effective irradiance incl. IAM and rear gain',
+        'Pac: inverter AC rating; export limit: max grid injection; Lsoil/Lavail: soiling and availability losses',
+      ],
+    },
+    standards: ['IEC 61724-1', 'HDKR', 'Faiman (2008)'],
+    assumptions: {
+      zh: '代表日合成年：12 代表日逐时形状归一到输入年 GHI，确定性 P50 口径（不建模年际变异与云瞬变）；气温正弦季节合成、风速恒定；逆变器效率曲线为负载率二次近似。',
+      en: 'Representative-day synthesis year: hourly shapes normalized to the input annual GHI, deterministic P50 (no interannual variability or cloud transients); sinusoidal seasonal temperature, constant wind; inverter efficiency as a loading-ratio quadratic.',
+    },
+  },
+  'module-operating': {
+    equations: [
+      'Faiman: Tcell = Tamb + POA/(U0 + U1·WS)',
+      'NOCT: Tcell = Tamb + POA·(NOCT − 20)/800',
+      'Sandia（开架近似）: Tcell = Tamb + POA·[0.022 + 0.03·ΔT·exp(−0.12·WS)]',
+      'P = Pmp·(POA/1000)·[1 + γ·(Tcell − 25)]·IAM·η_low,   IAM = 1 − b0·(1/cosθ − 1)（ASHRAE）',
+    ],
+    variables: {
+      zh: [
+        'Tamb：环境温度 (°C)，POA：倾斜面瞬时辐照 (W/m²)，WS：风速 (m/s)',
+        'U0/U1：Faiman 系数（开架约 25 / 6.84），NOCT：标称工作温度，ΔT：Sandia 温差系数',
+        'γ：功率温度系数 (%/°C，负值)，b0：ASHRAE IAM 系数，θ：入射角，η_low：低辐照综合效率因子',
+      ],
+      en: [
+        'Tamb: ambient temperature (°C); POA: instantaneous plane-of-array irradiance (W/m²); WS: wind speed (m/s)',
+        'U0/U1: Faiman coefficients (open-rack ≈25 / 6.84); NOCT: nominal operating cell temperature; ΔT: Sandia coefficient',
+        'γ: power temperature coefficient (%/°C, negative); b0: ASHRAE IAM coefficient; θ: incidence angle; η_low: low-light factor',
+      ],
+    },
+    standards: ['Faiman (2008)', 'IEC 60904 / NOCT', 'Sandia PV performance model'],
+    assumptions: {
+      zh: '三模型均为稳态经验式：Faiman 含风速修正最适合开架地面电站；NOCT 为无风标定线性式；Sandia 此处用开架玻璃/聚合物背板的简化指数式。IAM 用 ASHRAE 一参数式，玻璃盖板无镀膜取 b0=0.05。',
+      en: 'All three are steady-state empirical models: Faiman (wind-corrected) suits open-rack ground plants; NOCT is the still-air linear form; Sandia here uses the simplified open-rack exponential. IAM uses the one-parameter ASHRAE form (b0=0.05 for uncoated glass).',
+    },
+  },
+  'foundation-volume': {
+    equations: [
+      '阶梯基础：V = L_b·W_b·H_b + L_s·W_s·H_s',
+      '桩灌芯：V = π·(d/2)²·L,   配重块：V = L·W·H',
+      'V_total = V · n · (1 + waste%),   m = V · ρ_concrete',
+    ],
+    variables: {
+      zh: [
+        'L_b/W_b/H_b：底板长宽高，L_s/W_s/H_s：台阶长宽高 (m)，d/L：桩灌芯直径与深度 (m)',
+        'n：基础数量，waste%：施工损耗率，ρ_concrete：混凝土密度（默认 2400 kg/m³）',
+      ],
+      en: [
+        'L_b/W_b/H_b: base slab L/W/H; L_s/W_s/H_s: step block L/W/H (m); d/L: pile grout diameter/depth (m)',
+        'n: footing count; waste%: construction allowance; ρ_concrete: density (default 2400 kg/m³)',
+      ],
+    },
+    standards: ['GB 50007', 'GB 50204', 'JGJ 94'],
+    assumptions: {
+      zh: '矩形/圆柱几何体积叠加，未扣杯口、垫层与钢筋体积；损耗率覆盖泵送与超灌。施工图阶段须按结构详图逐基核算。',
+      en: 'Pure rectangular/cylindrical geometry without socket, blinding or rebar deductions; waste covers pumping and over-pour. Construction-stage quantities must be taken off structural drawings per footing.',
     },
   },
 };

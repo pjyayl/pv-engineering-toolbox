@@ -17,6 +17,8 @@ const DEFAULTS = {
   modulePower: 550,
   systemVoltage: 48,
   moduleVoc: 49.5,
+  vocCoeff: -0.25,
+  tMin: -20,
   seriesPerString: 2,
   mpptMaxVoc: 150,
 };
@@ -25,8 +27,8 @@ const COPY = {
   zh: {
     title: '离网光伏方阵容量匹配计算',
     description:
-      '根据日均用电量、日均峰值日照小时数（PSH）与系统效率估算离网方阵功率与建议组件数，并校核 MPPT 控制器额定电流、低温组串开路电压（1.15× Voc）安全裕度与阴雨后回充恢复天数。',
-    note: '系统综合效率应涵盖充放电损失、温度损失、组件衰减及灰尘遮挡等因素（典型 0.70～0.85）；推荐留取 1.1～1.2 倍方阵余量。低温下组件开路电压升高，校核 MPPT 上限按 1.15× Voc 低温系数安全计算。',
+      '根据日均用电量、日均峰值日照小时数（PSH）与系统效率估算离网方阵功率与建议组件数，并校核 MPPT 控制器额定电流、低温组串开路电压安全裕度与阴雨后回充恢复天数。',
+    note: '系统综合效率应涵盖充放电损失、温度损失、组件衰减及灰尘遮挡等因素（典型 0.70～0.85）；推荐留取 1.1～1.2 倍方阵余量。低温 Voc 按温度系数法 Voc·[1+β·(Tmin−25)] 计算（与组串计算统一口径，不再用固定 1.15×）。',
     dailyLoad: '日均用电量',
     dailyLoadUnit: 'Wh/日',
     psh: '当地日均峰值日照小时数 PSH',
@@ -42,6 +44,8 @@ const COPY = {
     systemVoltage: '蓄电池组直流电压',
     mpptVocGroup: 'MPPT 控制器开路电压极限校核',
     moduleVoc: '单块组件开路电压 Voc',
+    vocCoeff: 'Voc 温度系数 β（负值）',
+    tMinOff: '当地极端低温 Tmin',
     vocWarn: '常见 182/210 组件 Voc 一般为 37～52 V',
     seriesPerString: '每串组件串联数',
     seriesUnit: '块/串',
@@ -63,7 +67,7 @@ const COPY = {
     rechargeDays: '补回 1 天亏空所需晴天数',
     dayUnit: '天',
     mpptCurrent: '建议 MPPT 控制器最小电流（含 1.25× 系数）',
-    coldVoc: '低温极限组串开路电压（1.15×）',
+    coldVoc: '低温极限组串开路电压（温度系数法）',
     vocOk: (v: number, lim: number) => `低温组串开路电压 ${v.toFixed(1)} V ≤ 控制器上限 ${lim} V，绝缘与耐压安全。`,
     vocOver: (v: number, lim: number) => `低温组串开路电压 ${v.toFixed(1)} V 超过控制器上限 ${lim} V，极易烧毁 MPPT，请减少串联块数或更换更高耐压控制器！`,
     invalidInput: '请输入有效参数：日用电量 ≥ 0、PSH > 0、效率在 (0, 1]、设计余量 ≥ 1、组件功率 > 0、系统电压 > 0、Voc > 0、串联数 ≥ 1、控制器耐压 > 0。',
@@ -72,7 +76,7 @@ const COPY = {
     title: 'Off-grid Array Sizing',
     description:
       'Estimates off-grid PV array power, module count, daily surplus, cloudy-day recharge recovery days, minimum MPPT current rating, and cold-weather string Voc safety against MPPT input limits.',
-    note: 'System overall efficiency should cover charge/discharge loss, temperature loss, degradation and soiling (typically 0.70–0.85). Cold weather increases module Voc; string Voc check applies a 1.15× cold-temperature safety factor against controller max PV voltage.',
+    note: 'System overall efficiency should cover charge/discharge loss, temperature loss, degradation and soiling (typically 0.70–0.85). Cold Voc uses the temperature-coefficient method Voc·[1+β·(Tmin−25)] (same basis as String Sizing; no fixed 1.15× factor).',
     dailyLoad: 'Daily average load',
     dailyLoadUnit: 'Wh/day',
     psh: 'Local daily average peak sun hours PSH',
@@ -88,6 +92,8 @@ const COPY = {
     systemVoltage: 'Battery bank DC voltage',
     mpptVocGroup: 'MPPT Controller Max Voc Check',
     moduleVoc: 'Module open-circuit Voc',
+    vocCoeff: 'Voc temp. coefficient β (negative)',
+    tMinOff: 'Local extreme low Tmin',
     vocWarn: 'Typical 182/210 mm module Voc is 37–52 V',
     seriesPerString: 'Modules in series per string',
     seriesUnit: 'pcs/str',
@@ -109,7 +115,7 @@ const COPY = {
     rechargeDays: 'Sunny days to recover 1 outage day',
     dayUnit: 'days',
     mpptCurrent: 'Min MPPT controller rating (1.25× safety)',
-    coldVoc: 'Cold-weather string Voc (1.15×)',
+    coldVoc: 'Cold string Voc (temp.-coeff. method)',
     vocOk: (v: number, lim: number) => `Cold string Voc ${v.toFixed(1)} V ≤ MPPT limit ${lim} V — within controller voltage rating.`,
     vocOver: (v: number, lim: number) => `Cold string Voc ${v.toFixed(1)} V exceeds MPPT limit ${lim} V — risk of controller damage; reduce series count or upsize MPPT!`,
     invalidInput: 'Enter valid inputs: daily load ≥ 0, PSH > 0, efficiency in (0, 1], margin ≥ 1, module power > 0, voltages > 0, series ≥ 1.',
@@ -121,7 +127,7 @@ export default function OffGridSizing() {
   const copy = COPY[locale];
   const { values } = useSharedValues();
   const { state, setField, reset } = useCalcState('offgrid-sizing', DEFAULTS);
-  const { dailyLoad, psh, efficiency, designMargin, modulePower, systemVoltage, moduleVoc, seriesPerString, mpptMaxVoc } = state;
+  const { dailyLoad, psh, efficiency, designMargin, modulePower, systemVoltage, moduleVoc, vocCoeff, tMin, seriesPerString, mpptMaxVoc } = state;
 
   const result = useMemo(() => {
     const valid =
@@ -141,6 +147,9 @@ export default function OffGridSizing() {
       systemVoltage > 0 &&
       Number.isFinite(moduleVoc) &&
       moduleVoc > 0 &&
+      Number.isFinite(vocCoeff) &&
+      vocCoeff < 0 &&
+      Number.isFinite(tMin) &&
       Number.isFinite(seriesPerString) &&
       seriesPerString >= 1 &&
       Number.isFinite(mpptMaxVoc) &&
@@ -157,7 +166,7 @@ export default function OffGridSizing() {
     const mpptCurrentMin = (installedPower / systemVoltage) * 1.25;
 
     const seriesCount = Math.round(seriesPerString);
-    const coldStringVoc = moduleVoc * seriesCount * 1.15;
+    const coldStringVoc = moduleVoc * (1 + (vocCoeff / 100) * (tMin - 25)) * seriesCount;
     const vocUtilPct = (coldStringVoc / mpptMaxVoc) * 100;
     const vocExceeded = coldStringVoc > mpptMaxVoc;
     const loadCoveragePct = expectedDailyGen > 0 ? (dailyLoad / expectedDailyGen) * 100 : 0;
@@ -175,7 +184,7 @@ export default function OffGridSizing() {
       vocExceeded,
       loadCoveragePct,
     };
-  }, [dailyLoad, psh, efficiency, designMargin, modulePower, systemVoltage, moduleVoc, seriesPerString, mpptMaxVoc]);
+  }, [dailyLoad, psh, efficiency, designMargin, modulePower, systemVoltage, moduleVoc, vocCoeff, tMin, seriesPerString, mpptMaxVoc]);
 
   const kpis: CalcKpiItem[] = result
     ? [
@@ -303,7 +312,7 @@ export default function OffGridSizing() {
                 </button>
               ))}
             </div>
-            <div className="calc-row-3col">
+            <div className="calc-row-2col">
               <NumberField
                 label={copy.moduleVoc}
                 unit="V"
@@ -321,15 +330,19 @@ export default function OffGridSizing() {
                 step={1}
                 min={1}
               />
-              <NumberField
-                label={copy.mpptMaxVoc}
-                unit="V"
-                value={mpptMaxVoc}
-                onChange={(v) => setField('mpptMaxVoc', v)}
-                step={10}
-                min={1}
-              />
             </div>
+            <div className="calc-row-2col">
+              <NumberField label={copy.vocCoeff} unit="%/°C" value={vocCoeff} onChange={(v) => setField('vocCoeff', v)} step={0.01} />
+              <NumberField label={copy.tMinOff} unit="°C" value={tMin} onChange={(v) => setField('tMin', v)} step={1} />
+            </div>
+            <NumberField
+              label={copy.mpptMaxVoc}
+              unit="V"
+              value={mpptMaxVoc}
+              onChange={(v) => setField('mpptMaxVoc', v)}
+              step={10}
+              min={1}
+            />
           </>
         }
         results={

@@ -68,7 +68,7 @@ const COPY = {
     densityMwPerHectare: '折算单位面积容量密度',
     landPerMw: '单位兆瓦用地指标',
     zeroModulesWarn: '当前可用布置面积小于单组件面积，可布置组件数为 0，请增大场地面积或 GCR。',
-    invalidInput: '请输入有效正数：场地面积 > 0、单组件面积 > 0、GCR 在 (0, 1]、组件功率 > 0、容配比 > 0、逆变器/箱变/长宽比 > 0。',
+    invalidInput: '请输入有效正数：场地面积 > 0、单组件面积 > 0、GCR 在 (0, 1]、可用率在 (0, 100]、组件功率 > 0、容配比 > 0、逆变器/箱变/长宽比 > 0。',
   },
   en: {
     usableLandRate: 'Usable site / roof ratio',
@@ -110,7 +110,7 @@ const COPY = {
     densityMwPerHectare: 'Equivalent capacity density',
     landPerMw: 'Land-use intensity',
     zeroModulesWarn: 'Usable module area is smaller than a single module — 0 modules fit; increase site area or GCR.',
-    invalidInput: 'Enter valid positive values: site area > 0, module area > 0, GCR in (0, 1], module power > 0, DC/AC > 0, inverter/transformer/aspect > 0.',
+    invalidInput: 'Enter valid positive values: site area > 0, module area > 0, GCR in (0, 1], usable ratio in (0, 100], module power > 0, DC/AC > 0, inverter/transformer/aspect > 0.',
   },
 };
 
@@ -134,6 +134,9 @@ export default function LayoutEstimate() {
       modulePower > 0 &&
       Number.isFinite(dcAcRatio) &&
       dcAcRatio > 0 &&
+      Number.isFinite(usableLandRate) &&
+      usableLandRate > 0 &&
+      usableLandRate <= 100 &&
       Number.isFinite(inverterPowerKw) &&
       inverterPowerKw > 0 &&
       Number.isFinite(transformerKva) &&

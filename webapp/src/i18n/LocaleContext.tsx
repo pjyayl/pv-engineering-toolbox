@@ -12,13 +12,19 @@ interface LocaleApi {
 
 const LocaleContext = createContext<LocaleApi | null>(null);
 
+function isValidLocale(v: unknown): v is Locale {
+  return v === 'zh' || v === 'en';
+}
+
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocale] = useLocalStorage<Locale>(LOCALE_STORAGE_KEY, 'zh');
+  const [rawLocale, setLocale] = useLocalStorage<Locale>(LOCALE_STORAGE_KEY, 'zh', { validate: isValidLocale });
+  // 双保险：即便校验失效也回落 'zh'，避免 translations[undefined] 导致整站文案崩溃
+  const locale: Locale = isValidLocale(rawLocale) ? rawLocale : 'zh';
 
   const api = useMemo<LocaleApi>(
     () => ({
       locale,
-      t: translations[locale],
+      t: translations[locale] ?? translations.zh,
       toggleLocale: () => setLocale((prev) => (prev === 'zh' ? 'en' : 'zh')),
     }),
     [locale, setLocale],

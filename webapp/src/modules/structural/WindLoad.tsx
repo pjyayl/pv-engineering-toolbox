@@ -53,8 +53,8 @@ const COPY = {
     wkNet: '净风压（含内压）',
     title: '风荷载计算',
     description:
-      '按《建筑结构荷载规范》GB 50009 估算光伏支架与组件承受的风荷载标准值与设计值（wk = βz·μz·μs·w0），支持地貌类别 A/B/C/D 与高度 z 自动计算 μz，并与组件机械荷载等级校核。',
-    note: '地貌自动模式下按 GB 50009-2012 功率指数公式计算高度变化系数 μz（A 类海面/海岸、B 类田野/乡村、C 类密集市区、D 类高层密集区）；GB 55001-2021 起风荷载分项系数一般取 1.5（旧规范 1.4）。算出的 wk 已同步可供配重压块反算使用。',
+      '按《建筑结构荷载规范》GB 50009 估算光伏支架与组件承受的风荷载标准值与设计值（wk = βz·μz·μs·w0），支持地貌类别 A/B/C/D 与高度 z 自动计算 μz，并与组件机械荷载等级校核。内压系数 Cpi 通过净体型系数（μs+Cpi）计入净风压，设计值、合力与校核均按净风压计算（负值取绝对值）。',
+    note: '地貌自动模式下按 GB 50009-2012 功率指数公式计算高度变化系数 μz（A 类海面/海岸、B 类田野/乡村、C 类密集市区、D 类高层密集区）；GB 55001-2021 起风荷载分项系数一般取 1.5（旧规范 1.4）。内压 Cpi 为负表示风吸叠加，净系数绝对值随 |Cpi| 增大而增大，必须计入校核。算出的 wk 已同步可供配重压块反算使用。',
     areaPresets: '常见组件受风面积预设',
     windSpeed: '基本风速 v0（10m高, 50年一遇）',
     muZMode: '高度变化系数 μz 取值方式',
@@ -87,7 +87,8 @@ const COPY = {
     w0: '基本风压 w0',
     wk: '风荷载标准值 wk',
     wkPa: '标准值等效压强（Pa）',
-    wDesign: '风荷载设计值 wd = γQ·wk',
+    wDesign: '风荷载设计值 wd = γQ·|wk_net|（含内压）',
+    cpiDelta: '内压增量贡献（含 Cpi 相对不含）',
     force: '单元风荷载合力标准值 Fk',
     forceDesign: '单元风荷载合力设计值 Fd',
     moduleCheck: '组件风载等级校核（wd vs 额定值）',
@@ -100,7 +101,7 @@ const COPY = {
     pass: '满足',
     fail: '超限',
     failMsg: '风荷载设计值超过所选组件额定测试等级，建议改用高风载加强型组件、减小支架悬挑或加密压块/导轨固定点。',
-    invalidMsg: '请检查输入：风速、高度 z 与体型系数不能为负，μz、βz、迎风面积与额定荷载须大于 0。',
+    invalidMsg: '请检查输入：风速、高度 z 与体型系数不能为负，μz、βz、迎风面积与额定荷载须大于 0，Cpi 须在 [-1, 1] 且 μs+Cpi > 0。',
     windLabel: 'wind',
   },
   en: {
@@ -110,8 +111,8 @@ const COPY = {
     wkNet: 'Net wind pressure incl. internal',
     title: 'Wind Load Calculation',
     description:
-      'Estimates characteristic and ultimate design wind loads on a PV structure (wk = βz·μz·μs·w0) per GB 50009, with auto μz from terrain category A/B/C/D and height z, plus module rating verification.',
-    note: 'Auto mode calculates height variation coefficient μz via GB 50009-2012 power-law formulas (A coastal, B open/rural, C urban, D dense high-rise). Partial load factor γQ is 1.5 under GB 55001-2021 (1.4 under GB 50009-2012). Computed wk is synced for Ballast Weight.',
+      'Estimates characteristic and ultimate design wind loads on a PV structure (wk = βz·μz·μs·w0) per GB 50009, with auto μz from terrain category A/B/C/D and height z, plus module rating verification. The internal coefficient Cpi enters via the net shape coefficient (μs+Cpi); design value, resultant force and the rating check use the net wind pressure (absolute value).',
+    note: 'Auto mode calculates height variation coefficient μz via GB 50009-2012 power-law formulas (A coastal, B open/rural, C urban, D dense high-rise). Partial load factor γQ is 1.5 under GB 55001-2021 (1.4 under GB 50009-2012). A negative Cpi adds suction and enlarges the net coefficient magnitude — it must be included in the check. Computed wk is synced for Ballast Weight.',
     areaPresets: 'Common module windward area presets',
     windSpeed: 'Basic wind speed v0 (10m height, 50-yr return)',
     muZMode: 'Height variation coeff. μz mode',
@@ -144,7 +145,8 @@ const COPY = {
     w0: 'Basic wind pressure w0',
     wk: 'Characteristic wind pressure wk',
     wkPa: 'Characteristic pressure (Pa)',
-    wDesign: 'Ultimate design wind pressure wd = γQ·wk',
+    wDesign: 'Ultimate design wd = γQ·|wk_net| (incl. internal)',
+    cpiDelta: 'Internal-pressure increment vs no-Cpi case',
     force: 'Characteristic resultant wind force Fk',
     forceDesign: 'Ultimate design wind force Fd',
     moduleCheck: 'Module wind-rating check (wd vs rated)',
@@ -158,7 +160,7 @@ const COPY = {
     fail: 'Exceeded',
     failMsg:
       'Ultimate design wind pressure exceeds the module rated wind test load — consider reinforced modules, tighter clamp spacing, or reduced cantilever.',
-    invalidMsg: 'Check inputs: wind speed, height z, and μs must be ≥ 0; μz, βz, area, and rated wind load must be > 0.',
+    invalidMsg: 'Check inputs: wind speed, height z, and μs must be ≥ 0; μz, βz, area, and rated wind load must be > 0; Cpi in [-1, 1] and μs+Cpi > 0.',
     windLabel: 'wind',
   },
 };
@@ -183,6 +185,7 @@ export interface WindLoadParams {
  * 风荷载标准值/设计值（纯函数）。
  * 计算口径：wk = β_eff · μz · |μs| · w0 —— 本模块只做单一工况（按输入的 μs 绝对值）校核，
  * 风吸（上掀）与风压（下压）需分别输入对应 μs 各自校核，loadDir 不参与计算。
+ * 内压系数 Cpi 计入净体型系数（μs + Cpi）并参与设计值与等级校核；Cpi 为负（风吸叠加）时按绝对值计入。
  */
 export function computeWindLoad(p: WindLoadParams) {
   const { windSpeed, muZMode, terrain, heightZ, muZ, muS, cpi, betaZ, structType, betaGz, gammaQStr, panelArea, ratedWindPa } = p;
@@ -198,6 +201,9 @@ export function computeWindLoad(p: WindLoadParams) {
     effectiveMuZ > 0 &&
     Number.isFinite(muS) &&
     muS >= 0 &&
+    Number.isFinite(cpi) &&
+    cpi >= -1 &&
+    cpi <= 1 &&
     Number.isFinite(betaZ) &&
     betaZ > 0 &&
     (structType === 'main' || (Number.isFinite(betaGz) && betaGz > 0)) &&
@@ -206,7 +212,8 @@ export function computeWindLoad(p: WindLoadParams) {
     Number.isFinite(panelArea) &&
     panelArea > 0 &&
     Number.isFinite(ratedWindPa) &&
-    ratedWindPa > 0;
+    ratedWindPa > 0 &&
+    muS + cpi > 0;
 
   if (!isValid) return null;
 
@@ -215,14 +222,17 @@ export function computeWindLoad(p: WindLoadParams) {
   const muSNet = muS + cpi;
   const wkNet = betaEff * effectiveMuZ * muSNet * w0;
   const wkPa = wk * 1000;
-  const wDesign = gammaQ * wk;
+  // 设计值、合力与额定校核均按含内压的净风压计算，负值（风吸叠加）取绝对值计入
+  const wDesign = gammaQ * Math.abs(wkNet);
   const wDesignPa = wDesign * 1000;
-  const force = wk * panelArea;
+  const force = Math.abs(wkNet) * panelArea;
   const forceDesign = wDesign * panelArea;
   const forceKgf = (force * 1000) / 9.8;
   const pass = wDesignPa <= ratedWindPa;
   const marginPct = ((ratedWindPa - wDesignPa) / ratedWindPa) * 100;
-  return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct, muSNet, wkNet };
+  // 内压增量（标准值口径）：|wk_net| − wk，Cpi=0 时为 0
+  const cpiDeltaKpa = Math.abs(wkNet) - wk;
+  return { effectiveMuZ, w0, wk, wkPa, wDesign, wDesignPa, force, forceDesign, forceKgf, pass, marginPct, muSNet, wkNet, cpiDeltaKpa };
 }
 
 export default function WindLoad() {
@@ -474,6 +484,12 @@ export default function WindLoad() {
               <ResultRow label={copy.w0} value={result.w0.toFixed(4)} unit="kN/m²" />
               <ResultRow label={copy.muSNet} value={result.muSNet.toFixed(2)} />
               <ResultRow label={copy.wkNet} value={Math.abs(result.wkNet).toFixed(4)} unit="kN/m²" tone={result.wkNet < 0 ? 'warn' : 'default'} />
+              <ResultRow
+                label={copy.cpiDelta}
+                value={result.cpiDeltaKpa.toFixed(4)}
+                unit="kN/m²"
+                tone="default"
+              />
               <ResultRow label={copy.wk} value={result.wk.toFixed(4)} unit="kN/m²" tone="good" />
               <ResultRow label={copy.wkPa} value={result.wkPa.toFixed(0)} unit="Pa" />
               <ResultRow label={copy.wDesign} value={`${result.wDesign.toFixed(4)} (${result.wDesignPa.toFixed(0)} Pa)`} unit="kN/m²" />

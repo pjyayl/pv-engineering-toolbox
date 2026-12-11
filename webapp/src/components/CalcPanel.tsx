@@ -154,15 +154,21 @@ export const CalcGrid: React.FC<{
         </div>
         {kpis && kpis.length > 0 ? (
           <div className="calc-kpi-grid">
-            {kpis.map((kpi, idx) => (
-              <div className={`calc-kpi-card calc-kpi-card-${kpi.tone ?? 'default'}`} key={`${kpi.label}-${idx}`}>
-                <span className="calc-kpi-label">{kpi.label}</span>
-                <span className="calc-kpi-value">
-                  {kpi.value}
-                  {kpi.unit ? <span className="calc-kpi-unit">{kpi.unit}</span> : null}
-                </span>
-              </div>
-            ))}
+            {kpis.map((kpi, idx) => {
+              const isEmpty = kpi.value === '—' || kpi.value === '-';
+              return (
+                <div
+                  className={`calc-kpi-card calc-kpi-card-${kpi.tone ?? 'default'}${isEmpty ? ' calc-kpi-card-empty' : ''}`}
+                  key={`${kpi.label}-${idx}`}
+                >
+                  <span className="calc-kpi-label">{kpi.label}</span>
+                  <span className="calc-kpi-value">
+                    {kpi.value}
+                    {kpi.unit ? <span className="calc-kpi-unit">{kpi.unit}</span> : null}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         ) : null}
         <div className="calc-col-body">{results}</div>

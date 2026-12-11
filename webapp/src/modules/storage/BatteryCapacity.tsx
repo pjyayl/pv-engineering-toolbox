@@ -74,6 +74,9 @@ const COPY = {
     maxCurrent: '峰值放电电流（直流侧）',
     cRate: '峰值放电倍率',
     cRateZeroCapWarn: '日均用电量为 0 时计算容量为 0 Ah，但存在峰值负载功率，请校核日均用电量或按峰值功率选型。',
+    voltageMismatchMsg: (pack: string, sys: string) =>
+      `成组电压 ${pack} V 与母线电压 ${sys} V 不匹配（偏差超过 2%），已按成组电压折算并联数以免欠容；请改用与母线电压匹配的电池规格。`,
+    packVoltage: '成组后实际电压',
     cRateOk: (c: number) => `峰值放电倍率为 ${c.toFixed(2)}C，处于安全持续放电区间。`,
     cRateWarnLead: (c: number) => `铅酸电池峰值放电倍率 ${c.toFixed(2)}C > 0.5C，电压跌落与寿命衰减显著，建议增大容量或提高系统电压。`,
     cRateWarnLfp: (c: number) => `磷酸铁锂峰值放电倍率 ${c.toFixed(2)}C > 1.0C，需确认电芯及 BMS 支持高倍率放电，或适当扩容。`,
@@ -123,6 +126,9 @@ const COPY = {
     maxCurrent: 'Peak DC discharge current',
     cRate: 'Peak discharge C-rate',
     cRateZeroCapWarn: 'Computed capacity is 0 Ah (daily load = 0) while peak load > 0; check daily load or size by peak power.',
+    voltageMismatchMsg: (pack: string, sys: string) =>
+      `Pack voltage ${pack} V does not match the ${sys} V bus (deviation > 2%); parallel count has been rescaled to the pack voltage to avoid under-sizing. Choose a block matched to the bus voltage.`,
+    packVoltage: 'Actual pack voltage',
     cRateOk: (c: number) => `Peak discharge rate is ${c.toFixed(2)}C — within normal continuous discharge limits.`,
     cRateWarnLead: (c: number) => `Lead-acid peak rate ${c.toFixed(2)}C exceeds 0.5C — significant voltage sag & cycle loss; increase bank size or voltage.`,
     cRateWarnLfp: (c: number) => `Peak rate ${c.toFixed(2)}C exceeds 1.0C — verify cell & BMS high-rate spec or upsize the bank.`,
@@ -181,7 +187,12 @@ export function computeBatteryCapacity(params: BatteryCapacityParams) {
     const cRateExceeded = cRate !== null && cRate > cLimit;
 
     const seriesCount = Math.max(1, Math.round(systemVoltage / blockVoltage));
-    const parallelCount = capacityAh > 0 ? Math.max(1, Math.ceil(capacityAh / blockAh)) : 0;
+    const packVoltage = seriesCount * blockVoltage;
+    // 成组电压与母线电压偏差超过 2% 时，按母线电压的容量口径会欠容，须警告并按成组电压折算所需并联数
+    const voltageMismatchPct = systemVoltage > 0 ? Math.abs(packVoltage - systemVoltage) / systemVoltage * 100 : 0;
+    const voltageMismatch = voltageMismatchPct > 2;
+    const effectiveCapacityAh = voltageMismatch && packVoltage > 0 ? capacityAh * (systemVoltage / packVoltage) : capacityAh;
+    const parallelCount = effectiveCapacityAh > 0 ? Math.max(1, Math.ceil(effectiveCapacityAh / blockAh)) : 0;
     const totalBlocks = seriesCount * parallelCount;
     const actualBankKwh = (seriesCount * blockVoltage * parallelCount * blockAh) / 1000;
     const kgPerKwh = batteryType === 'lead' ? 28.5 : 9.5;
@@ -203,6 +214,9 @@ export function computeBatteryCapacity(params: BatteryCapacityParams) {
       actualBankKwh,
       estWeightKg,
       safeContPowerKw,
+      packVoltage,
+      voltageMismatch,
+      voltageMismatchPct,
     };
 }
 
@@ -419,7 +433,13 @@ export default function BatteryCapacity() {
               />
               <ResultRow label={copy.actualBankKwh} value={result.actualBankKwh.toFixed(2)} unit="kWh" />
               <ResultRow label={copy.safeContPower} value={result.safeContPowerKw.toFixed(2)} unit="kW" />
+              <ResultRow label={copy.packVoltage} value={result.packVoltage.toFixed(1)} unit="V" tone={result.voltageMismatch ? 'warn' : 'default'} />
               <ResultRow label={copy.estWeight} value={result.estWeightKg.toFixed(0)} unit="kg" />
+              {result.voltageMismatch ? (
+                <ResultMessage tone="warn">
+                  {copy.voltageMismatchMsg(result.packVoltage.toFixed(1), systemVoltage.toFixed(1))}
+                </ResultMessage>
+              ) : null}
               <ResultRow label={copy.maxCurrent} value={result.maxCurrentA.toFixed(1)} unit="A" />
               <ResultRow
                 label={copy.cRate}

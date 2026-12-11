@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
 import { NumberField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
@@ -46,6 +46,7 @@ const COPY = {
     pr: '系统效率 PR',
     energy: '首年发电量',
     yieldPerKwp: '单位装机发电量',
+    nominalYield: '额定单位产出（未扣首年衰减，供现金流取用）',
     biggest: '最大损耗项',
     verdict: 'PR 水平评价',
     good: '优良（≥82%）',
@@ -82,6 +83,7 @@ const COPY = {
     pr: 'Performance ratio PR',
     energy: 'First-year yield',
     yieldPerKwp: 'Yield per kWp',
+    nominalYield: 'Nominal rating (before year-1 degradation, for cash-flow)',
     biggest: 'Largest loss',
     verdict: 'PR level',
     good: 'Good (≥82%)',
@@ -142,21 +144,24 @@ export default function PrLossBreakdown() {
       firstYearDeg < 100;
     if (!valid) return { valid: false as const };
 
-    let pr = 1;
+    let prNominal = 1;
     items.forEach((i) => {
-      pr *= 1 - i.v / 100;
+      prNominal *= 1 - i.v / 100;
     });
-    pr *= inverterEff / 100;
-    pr *= 1 - firstYearDeg / 100;
+    prNominal *= inverterEff / 100;
+    // PR 口径（IEC 61724）：PR 本身不含衰减；首年实际产出才乘 (1−d1)。
+    // nominalYieldPerKwp 为未扣衰减的额定值，供 CashflowIrr 直接取用，避免重复扣首年衰减。
+    const pr = prNominal * (1 - firstYearDeg / 100);
 
     const energy = capacityKwp * peakHours * pr;
     const yieldPerKwp = peakHours * pr;
+    const nominalYieldPerKwp = peakHours * prNominal;
     const sorted = [...items].sort((a, b) => b.v - a.v);
     const biggest = sorted[0];
     const prPct = pr * 100;
     const level: 'good' | 'normal' | 'low' = prPct >= 82 ? 'good' : prPct >= 78 ? 'normal' : 'low';
 
-    return { valid: true as const, items, pr: prPct, energy, yieldPerKwp, biggest, level };
+    return { valid: true as const, items, pr: prPct, energy, yieldPerKwp, nominalYieldPerKwp, biggest, level };
   }, [
     capacityKwp,
     peakHours,
@@ -172,6 +177,11 @@ export default function PrLossBreakdown() {
     firstYearDeg,
     copy,
   ]);
+
+  const { setValue } = useSharedValues();
+  useEffect(() => {
+    setValue('nominalYieldPerKwp', result.valid ? result.nominalYieldPerKwp : null);
+  }, [result, setValue]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -306,6 +316,7 @@ export default function PrLossBreakdown() {
               />
               <ResultRow label={copy.energy} value={Math.round(result.energy).toLocaleString()} unit={u.kwhYear} tone="good" />
               <ResultRow label={copy.yieldPerKwp} value={result.yieldPerKwp.toFixed(0)} unit="kWh/kWp" />
+              <ResultRow label={copy.nominalYield} value={result.nominalYieldPerKwp.toFixed(0)} unit="kWh/kWp" tone="good" />
               <ResultRow label={copy.biggest} value={`${result.biggest.name} ${result.biggest.v.toFixed(1)}%`} />
               <ResultRow
                 label={copy.verdict}

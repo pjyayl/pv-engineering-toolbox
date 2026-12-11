@@ -1,11 +1,11 @@
-export type Locale = 'zh' | 'en';
+﻿export type Locale = 'zh' | 'en';
 
 export const isMacPlatform =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
 
 /**
  * 界面框架（Header/Sidebar/Home/搜索/工具条/项目与计算书等）的双语字典。
- * 全部 37 个计算器的分类与详情页均已支持中英双语切换。
+ * 全部 56 个计算器的分类与详情页均已支持中英双语切换。
  */
 export const translations = {
   zh: {
@@ -69,6 +69,8 @@ export const translations = {
     projectDeletedToast: '已删除项目',
     projectImportedToast: (name: string) => `已导入项目：${name}`,
     projectImportErrorToast: '导入失败：无效的 .pvproj.json 项目文件',
+    projectImportTooLargeToast: '导入失败：文件超过 2 MB，工程文件异常偏大',
+    storageWriteFailedToast: '本地存储空间不足，部分数据未能保存，请删除旧项目/计算书后重试',
     projectDeleteMinWarn: '至少保留一个项目',
     projectDeleteConfirmHint: (name: string) =>
       `将删除「${name}」下保存的全部计算参数，且无法恢复。建议先用「导出」备份 .pvproj.json。`,
@@ -176,6 +178,8 @@ export const translations = {
     projectDeletedToast: 'Project deleted',
     projectImportedToast: (name: string) => `Imported project: ${name}`,
     projectImportErrorToast: 'Import failed: invalid .pvproj.json file',
+    projectImportTooLargeToast: 'Import failed: file exceeds 2 MB — unexpectedly large for a project file',
+    storageWriteFailedToast: 'Local storage is full — some data could not be saved. Delete old projects / calculation-book entries and retry.',
     projectDeleteMinWarn: 'At least one project must remain',
     projectDeleteConfirmHint: (name: string) =>
       `All saved calculation inputs in \"${name}\" will be deleted permanently. Export the .pvproj.json backup first if needed.`,

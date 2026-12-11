@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../../components/CalcPanel';
-import { NumberField } from '../../components/fields';
+import { NumberField, PullValueButton } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
 import { useCalcState } from '../../hooks/useCalcState';
+import { useSharedValues } from '../../state/sharedValues';
 import { UNITS } from '../../components/units';
 
 const DEFAULTS = {
@@ -21,6 +22,7 @@ const DEFAULTS = {
   omPct: 1,
   lifetimeYears: 10,
   discountRate: 6,
+  annualDegPct: 2,
 };
 
 const COPY = {
@@ -45,6 +47,8 @@ const COPY = {
     demandPrice: '需量电价',
     demandMonths: '需量计费月数',
     unitCostPerKwh: '单位投资',
+    annualDegPct: '年容量衰减率',
+    pullDeg: '从「电池循环寿命」获取年衰减率',
     omPct: '年运维费率',
     lifetimeYears: '运营年限',
     discountRate: '折现率',
@@ -60,6 +64,8 @@ const COPY = {
     irr: '内部收益率 IRR',
     lcos: '平准化储能成本 LCOS',
     cyclesTotal: '全周期等效循环',
+    powerRatio: '功率能量比 PCS/容量',
+    cycleHoursMsg: (h: string) => `当前循环频次在额定功率下需约 ${h} h/日满功率运行，超过 24 h 物理上限——套利收益被高估，请降低每日循环次数或提高 PCS 功率。`,
     cyclesWarnMsg: (c: string, l: string) => `按当前充放频次，${l} 年累计循环 ${c} 次，已超过常见电池寿命（6000～8000 次），需降低频次或缩短运营年限。`,
     cyclesOkMsg: (c: string) => `全周期等效循环 ${c} 次，在常见电池寿命范围内。`,
     okMsg: (pb: string, irr: string, lcos: string) => `静态回收期 ${pb} 年、IRR ${irr}%、LCOS ${lcos} 元/kWh，项目具备投资价值。`,
@@ -91,6 +97,8 @@ const COPY = {
     demandPrice: 'Demand charge',
     demandMonths: 'Billed months',
     unitCostPerKwh: 'Unit capex',
+    annualDegPct: 'Annual capacity fade',
+    pullDeg: 'Pull annual fade from "Battery Cycle Life"',
     omPct: 'Annual O&M rate',
     lifetimeYears: 'Operating years',
     discountRate: 'Discount rate',
@@ -106,6 +114,8 @@ const COPY = {
     irr: 'IRR',
     lcos: 'LCOS',
     cyclesTotal: 'Lifetime equivalent cycles',
+    powerRatio: 'PCS power / energy ratio',
+    cycleHoursMsg: (h: string) => `At the current cycle rate the system needs about ${h} h/day at rated power — beyond the 24 h physical limit; arbitrage is overstated. Reduce cycles/day or raise PCS power.`,
     cyclesWarnMsg: (c: string, l: string) => `${c} cycles over ${l} years exceeds typical battery life (6000–8000) — reduce cycling or shorten the life.`,
     cyclesOkMsg: (c: string) => `${c} lifetime equivalent cycles — within typical battery life.`,
     okMsg: (pb: string, irr: string, lcos: string) => `Payback ${pb} years, IRR ${irr}%, LCOS ${lcos} CNY/kWh — viable.`,
@@ -161,57 +171,101 @@ export default function BessEconomics() {
     omPct,
     lifetimeYears,
     discountRate,
+    annualDegPct,
   } = state;
+  const { values } = useSharedValues();
 
   const result = useMemo(() => {
+    // 全字段校验：功率、循环频次、需量、运维、折现率缺检时 NaN/Infinity 会直达 IRR 与 LCOS
     const valid =
       Number.isFinite(capacityKwh) &&
       capacityKwh > 0 &&
+      Number.isFinite(powerKw) &&
+      powerKw > 0 &&
       Number.isFinite(dodPct) &&
       dodPct > 0 &&
       dodPct <= 100 &&
       Number.isFinite(roundTripEff) &&
       roundTripEff > 30 &&
       roundTripEff <= 100 &&
+      Number.isFinite(cyclesPerDay) &&
+      cyclesPerDay > 0 &&
+      cyclesPerDay <= 10 &&
+      Number.isFinite(daysPerYear) &&
+      daysPerYear > 0 &&
+      daysPerYear <= 366 &&
       Number.isFinite(peakTariff) &&
       peakTariff > 0 &&
       Number.isFinite(valleyTariff) &&
       valleyTariff >= 0 &&
+      Number.isFinite(demandCutKw) &&
+      demandCutKw >= 0 &&
+      Number.isFinite(demandPrice) &&
+      demandPrice >= 0 &&
+      Number.isFinite(demandMonths) &&
+      demandMonths >= 0 &&
+      demandMonths <= 12 &&
       Number.isFinite(unitCostPerKwh) &&
       unitCostPerKwh > 0 &&
+      Number.isFinite(omPct) &&
+      omPct >= 0 &&
+      omPct <= 20 &&
       Number.isFinite(lifetimeYears) &&
       lifetimeYears >= 3 &&
-      lifetimeYears <= 25;
+      lifetimeYears <= 25 &&
+      Number.isFinite(discountRate) &&
+      discountRate > -50 &&
+      discountRate <= 100 &&
+      Number.isFinite(annualDegPct) &&
+      annualDegPct >= 0 &&
+      annualDegPct <= 10;
     if (!valid) return { valid: false as const };
 
     const usable = capacityKwh * (dodPct / 100);
     const eta = roundTripEff / 100;
     // 单次套利 = 放电收入 − 充电成本（充电量 = 放电量 / 往返效率）
     const dailyArb = usable * peakTariff - (usable / eta) * valleyTariff;
+    const annualChargeKwh = (usable / eta) * cyclesPerDay * daysPerYear;
     const annualArb = dailyArb * cyclesPerDay * daysPerYear;
     const demandSave = demandCutKw * demandPrice * demandMonths;
     const annualBenefit = annualArb + demandSave;
     const capex = capacityKwh * unitCostPerKwh;
     const om = (capex * omPct) / 100;
     const netAnnual = annualBenefit - om;
-    const payback = netAnnual > 0 ? capex / netAnnual : null;
     const cyclesTotal = cyclesPerDay * daysPerYear * lifetimeYears;
 
     const flows: number[] = [-capex];
     let energyPv = 0;
     let costPv = capex;
     const r = discountRate / 100;
+    // 回收期与 IRR 必须同口径：用衰减后的逐年净收益累计求清零点（此前用未衰减年收益，临界时虚假报已收回）
+    let payback: number | null = null;
+    let cumNet = 0;
     for (let y = 1; y <= lifetimeYears; y += 1) {
-      // 容量年衰减 2%（收益随可用容量下降）
-      const deg = Math.pow(0.98, y - 1);
+      // 容量年衰减（可由「电池循环寿命」取用，年衰减率 %/年）
+      const deg = Math.pow(1 - annualDegPct / 100, y - 1);
       const net = annualBenefit * deg - om;
       flows.push(net);
-      energyPv += (usable * cyclesPerDay * daysPerYear * deg) / Math.pow(1 + r, y);
-      costPv += om / Math.pow(1 + r, y);
+      const df = Math.pow(1 + r, -y);
+      energyPv += usable * cyclesPerDay * daysPerYear * deg * df;
+      // LCOS 分子 = 投资 + 运维现值 + 充电购电成本现值（此前只算投资+运维，系统性偏低）
+      costPv += (om + annualChargeKwh * valleyTariff * deg) * df;
+      if (payback === null) {
+        const prevCum = cumNet;
+        cumNet += net;
+        if (net > 0 && prevCum < capex && cumNet >= capex) {
+          payback = y - 1 + (capex - prevCum) / net;
+        }
+      } else {
+        cumNet += net;
+      }
     }
     const irr = solveIrr(flows);
     const lcos = energyPv > 0 ? costPv / energyPv : 0;
     const powerRatio = capacityKwh > 0 ? powerKw / capacityKwh : 0;
+    // 满功率充/放所需小时：cyclesPerDay × 2 × (usable / powerKw) 不得超过 24 h
+    const cycleHoursPerDay = powerKw > 0 ? cyclesPerDay * 2 * (usable / powerKw) : 0;
+    const cycleHoursOk = cycleHoursPerDay <= 24;
 
     return {
       valid: true as const,
@@ -229,6 +283,8 @@ export default function BessEconomics() {
       cyclesTotal,
       cyclesOk: cyclesTotal <= 8000,
       powerRatio,
+      cycleHoursPerDay,
+      cycleHoursOk,
     };
   }, [
     capacityKwh,
@@ -246,6 +302,7 @@ export default function BessEconomics() {
     omPct,
     lifetimeYears,
     discountRate,
+    annualDegPct,
   ]);
 
   const kpis: CalcKpiItem[] | undefined = result.valid
@@ -391,6 +448,7 @@ export default function BessEconomics() {
               <NumberField label={copy.omPct} unit="%" value={omPct} onChange={(v) => setField('omPct', v)} step={0.1} min={0} />
             </div>
             <div className="calc-row-2col">
+              <NumberField label={copy.annualDegPct} unit="%/yr" value={annualDegPct} onChange={(v) => setField('annualDegPct', v)} step={0.1} min={0} max={10} />
               <NumberField
                 label={copy.lifetimeYears}
                 unit={u.year}
@@ -410,6 +468,12 @@ export default function BessEconomics() {
                 max={20}
               />
             </div>
+            <PullValueButton
+              label={copy.pullDeg}
+              value={values.batteryAnnualDegPct}
+              onPull={(v) => setField('annualDegPct', v)}
+              formatValue={(v) => `${v.toFixed(2)} %/yr`}
+            />
           </>
         }
         results={
@@ -452,6 +516,15 @@ export default function BessEconomics() {
                 unit={u.cycles}
                 tone={result.cyclesOk ? 'good' : 'bad'}
               />
+              <ResultRow
+                label={copy.powerRatio}
+                value={result.powerRatio.toFixed(2)}
+                unit="C"
+                tone={result.cycleHoursOk ? 'default' : 'bad'}
+              />
+              {!result.cycleHoursOk ? (
+                <ResultMessage tone="bad">{copy.cycleHoursMsg(result.cycleHoursPerDay.toFixed(1))}</ResultMessage>
+              ) : null}
               {result.netAnnual <= 0 ? (
                 <ResultMessage tone="bad">{copy.noReturnMsg}</ResultMessage>
               ) : result.payback !== null && result.payback <= 7 ? (

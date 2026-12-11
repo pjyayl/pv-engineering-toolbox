@@ -127,7 +127,8 @@ const COPY = {
     chartActualLabel: '额定运行负载率',
     chartOverloadLabel: '过载工况负载率',
     chartDesignLabel: '总设计负载率（含过载与裕量）',
-    invalidMsg: '请检查输入：有功功率、P0/Pk、小时数须 ≥ 0，功率因数须在 (0, 1] 之间，同时系数须 > 0，过载与裕量系数须 ≥ 1。',
+    invalidMsg: '请检查输入：有功功率、P0/Pk、小时数须 ≥ 0，功率因数须在 (0, 1] 之间，同时系数须在 (0, 1.2] 之间，年小时数不得超过 8760，过载与裕量系数须 ≥ 1。',
+    compNoEffectMsg: '补偿目标功率因数不高于现有 cosφ₁，本次按不补偿处理，并无补偿收益——请把目标值设得高于现有值。',
     exceedsMsg: '设计容量已超过 10000 kVA 单台常见标准系列，建议拆分为多台光伏箱变并联运行。',
     warnMsg: '过载或含裕量设计负载率偏高（> 90%），建议核实逆变器过载工况或考虑上浮一级标准容量。',
     lightLoadMsg: '实际运行负载率低于 30%，变压器空载损耗占比偏高，经济运行区间通常建议在 40%～85%。',
@@ -201,7 +202,8 @@ const COPY = {
     chartActualLabel: 'Nominal Load Rate',
     chartOverloadLabel: 'Inverter Overload Load Rate',
     chartDesignLabel: 'Total Design Load Rate',
-    invalidMsg: 'Invalid inputs: active power, P0/Pk & hours ≥ 0, cosφ in (0, 1], demand factor > 0, and overload/margin ≥ 1.',
+    invalidMsg: 'Invalid inputs: active power, P0/Pk & hours ≥ 0, cosφ in (0, 1], demand factor in (0, 1.2], annual hours ≤ 8760, and overload/margin ≥ 1.',
+    compNoEffectMsg: 'The target power factor is not above the current cosφ₁, so no compensation is applied this time — set the target higher than the current value.',
     exceedsMsg: 'Design demand exceeds the 10,000 kVA standard series — split into multiple parallel PV step-up transformers.',
     warnMsg: 'Overload or design load rate exceeds 90% — verify inverter peak overload or step up one standard kVA rating.',
     lightLoadMsg: 'Actual operating load rate is below 30% (higher no-load loss share); optimal efficiency is typically 40%–85%.',
@@ -232,10 +234,13 @@ export default function TransformerSizing() {
 
   const result = useMemo(() => {
     const vVolt = parseFloat(voltageClass);
+    // lossSeries 枚举保护：导入文件可能写入任意字符串，非法值会让解构 undefined 抛错使模块崩溃
+    const seriesOk = lossSeries === 'custom' || lossSeries === 'scb13' || lossSeries === 'scb14' || lossSeries === 'scb18' || lossSeries === 's20';
     const customValid =
       lossSeries !== 'custom' || (Number.isFinite(customP0Kw) && Number.isFinite(customPkKw) && customP0Kw >= 0 && customPkKw >= 0);
 
     const valid =
+      seriesOk &&
       customValid &&
       Number.isFinite(activePower) &&
       Number.isFinite(cosPhi) &&
@@ -251,11 +256,14 @@ export default function TransformerSizing() {
       cosPhi > 0 &&
       cosPhi <= 1 &&
       demandFactor > 0 &&
+      demandFactor <= 1.2 &&
       inverterOverload >= 1 &&
       margin >= 1 &&
       vVolt > 0 &&
       energizedHours >= 0 &&
+      energizedHours <= 8760 &&
       loadLossHours >= 0 &&
+      loadLossHours <= 8760 &&
       electricityPrice >= 0;
 
     if (!valid) {
@@ -285,7 +293,12 @@ export default function TransformerSizing() {
     const loadCurrent = (apparentPower * 1000) / (Math.sqrt(3) * vVolt);
 
     const tableEntry = LOSS_TABLE[recommended] ?? LOSS_TABLE[2500];
-    const [p0Kw, pkKw] = lossSeries === 'custom' ? [customP0Kw, customPkKw] : tableEntry[lossSeries];
+    const [p0Kw, pkKw] =
+      lossSeries === 'custom'
+        ? [customP0Kw, customPkKw]
+        : lossSeries === 'scb13' || lossSeries === 'scb14' || lossSeries === 'scb18' || lossSeries === 's20'
+          ? tableEntry[lossSeries]
+          : tableEntry.scb14;
     const beta = actualLoadingRate / 100;
     const instLossKw = p0Kw + pkKw * beta * beta;
     const efficiencyPct = designP > 0 ? (designP / (designP + instLossKw)) * 100 : 0;
@@ -589,6 +602,9 @@ export default function TransformerSizing() {
               <ResultRow label={copy.annualLoadLoss} value={Math.round(result.annualLoadLossKwh).toLocaleString()} unit={copy.kwhUnit} />
               <ResultRow label={copy.annualTotalLoss} value={Math.round(result.annualTotalLossKwh).toLocaleString()} unit={copy.kwhUnit} />
               <ResultRow label={copy.annualLossCost} value={Math.round(result.annualLossCostCny).toLocaleString()} unit={locale === 'zh' ? '元/年' : 'CNY/yr'} tone="warn" />
+              {enableCompensation && targetCosPhi <= cosPhi ? (
+                <ResultMessage tone="warn">{copy.compNoEffectMsg}</ResultMessage>
+              ) : null}
               {result.exceedsMax ? <ResultMessage tone="bad">{copy.exceedsMsg}</ResultMessage> : null}
               {!result.exceedsMax && result.designLoadingRate > 90 ? <ResultMessage tone="warn">{copy.warnMsg}</ResultMessage> : null}
               {activePower > 0 && result.actualLoadingRate < 30 ? <ResultMessage tone="warn">{copy.lightLoadMsg}</ResultMessage> : null}

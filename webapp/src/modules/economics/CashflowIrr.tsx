@@ -18,6 +18,18 @@ const DEFAULTS = {
   annualDeg: 0.5,
   lifetimeYears: 25,
   discountRate: 6,
+  omInflation: 0,
+  tariffEscalation: 0,
+  debtRatio: 0,
+  loanRate: 0,
+  loanTenorYears: 0,
+  incomeTaxRate: 0,
+  inverterReplaceYear: 0,
+  inverterReplaceCostPerW: 0,
+  greenCertPrice: 0,
+  greenCertRatio: 0,
+  carbonPrice: 0,
+  emissionFactor: 0.58,
 };
 
 const COPY = {
@@ -25,16 +37,33 @@ const COPY = {
     title: '项目现金流 / IRR / LCOE',
     description:
       '按装机容量、单位造价、发电量、消纳比例与电价生成全生命周期现金流表，计算静态与动态回收期、25 年净现值 NPV、内部收益率 IRR 与平准化度电成本 LCOE。用于客户投资回报测算与投标经济性对比。',
-    note: '不考虑融资成本、税费、补贴退坡、土地/屋顶租金与保险；运维费不随通胀调整；自发自用比例与电价按全年平均简化，未做逐时分时电价建模。实际财务评价应按项目财务模型与当地电价政策执行。',
+    note: '基础口径为无融资/无税简化；展开「财务完整化」可叠加运维通胀、电价升级、等额本息融资、所得税、逆变器更换与绿证碳收益并表（默认中性不改变结果）。自发自用比例与电价仍为全年平均，逐时耦合请用「逐时发电量模拟」。',
     groupBase: '项目条件',
     groupTariff: '电价与消纳',
     groupCost: '成本与寿命',
+    groupFinance: '财务完整化（默认中性，可选）',
+    omInflation: '运维费年通胀',
+    tariffEscalation: '电价年升级率',
+    debtRatio: '债务融资占比',
+    loanRate: '贷款年利率',
+    loanTenorYears: '贷款期限',
+    incomeTaxRate: '所得税率',
+    inverterReplaceYear: '逆变器更换年份（0=不计）',
+    inverterReplaceCostPerW: '更换单位成本',
+    greenCertPrice: '绿证单价',
+    greenCertRatioF: '绿证可核发比例',
+    carbonPriceF: '碳价',
+    emissionFactorF: '排放因子',
+    sensitivityTitle: '敏感性：IRR（行=造价系数，列=电价系数）',
+    debtService: '年还本付息（等额本息）',
+    replaceCostLabel: '逆变器更换总成本',
     capacityKwp: '装机容量',
     pullCapacity: '从「场地布置容量估算」获取装机',
     unitCostPerW: '单位造价',
     unitCostHelp: '含组件、逆变器、支架、电气与施工，元/W',
-    yieldPerKwp: '首年单位发电量',
-    yieldPerKwpHelp: 'kWh/kWp，可由「系统 PR 分项」或「年发电量估算」获取',
+    yieldPerKwp: '额定首年单位发电量（未衰减）',
+    yieldPerKwpHelp: 'kWh/kWp（STC 未衰减口径）；由「系统 PR 分项 / 年发电量估算」取数时，须使用其额定值（已含首年衰减的第 1 年产出需还原），否则会重复扣首年衰减',
+    pullNominalYield: '从「系统 PR 分项」获取额定产出（未扣首年衰减）',
     selfUseRatio: '自发自用比例',
     selfUseTariff: '自用电价',
     exportTariff: '上网电价',
@@ -49,7 +78,7 @@ const COPY = {
     omCost: '年运维成本',
     payback: '静态回收期',
     paybackDyn: '动态回收期',
-    npv: '净现值 NPV（25 年）',
+    npv: (y: number) => `净现值 NPV（${y} 年）`,
     irr: '内部收益率 IRR',
     lcoe: '平准化度电成本 LCOE',
     totalNet: '全周期净收益',
@@ -72,16 +101,33 @@ const COPY = {
     title: 'Project Cash Flow / IRR / LCOE',
     description:
       'Builds a full-lifecycle cash flow from capacity, unit cost, yield, self-consumption ratio and tariffs, then computes simple and discounted payback, 25-year NPV, IRR and LCOE. For customer ROI estimates and bid economics.',
-    note: 'Excludes financing, taxes, subsidy step-downs, land/roof rent and insurance; O&M is not inflation-adjusted; self-consumption and tariffs are annual averages rather than time-of-use modelling. Real appraisal should follow the project financial model and local tariff policy.',
+    note: 'Base case excludes financing/taxes; expand "Full financials" to layer O&M inflation, tariff escalation, annuity debt service, income tax, inverter replacement and green-cert/carbon revenue (neutral by default). Self-consumption/tariffs remain annual averages — use Hourly Simulation for hourly coupling.',
     groupBase: 'Project',
     groupTariff: 'Tariff & consumption',
     groupCost: 'Cost & life',
+    groupFinance: 'Full financials (neutral by default)',
+    omInflation: 'O&M inflation',
+    tariffEscalation: 'Tariff escalation',
+    debtRatio: 'Debt financing share',
+    loanRate: 'Loan rate',
+    loanTenorYears: 'Loan tenor',
+    incomeTaxRate: 'Income tax rate',
+    inverterReplaceYear: 'Inverter replacement year (0 = none)',
+    inverterReplaceCostPerW: 'Replacement unit cost',
+    greenCertPrice: 'Certificate price',
+    greenCertRatioF: 'Certifiable share',
+    carbonPriceF: 'Carbon price',
+    emissionFactorF: 'Emission factor',
+    sensitivityTitle: 'Sensitivity: IRR (rows = capex ×, cols = tariff ×)',
+    debtService: 'Annual debt service (annuity)',
+    replaceCostLabel: 'Total inverter replacement cost',
     capacityKwp: 'DC capacity',
     pullCapacity: 'Pull capacity from Site Layout Capacity',
     unitCostPerW: 'Unit capex',
     unitCostHelp: 'Modules, inverter, mounting, electrical, installation — CNY/W',
-    yieldPerKwp: 'First-year specific yield',
-    yieldPerKwpHelp: 'kWh/kWp, from the PR breakdown or annual generation tools',
+    yieldPerKwp: 'Nominal first-year yield (pre-degradation)',
+    yieldPerKwpHelp: 'kWh/kWp at STC (before degradation); if you pull from PR breakdown / annual generation, use the nominal value (undo any first-year degradation already applied), otherwise degradation is deducted twice',
+    pullNominalYield: 'Pull nominal rating from "PR Loss Breakdown" (before year-1 degradation)',
     selfUseRatio: 'Self-consumption ratio',
     selfUseTariff: 'Self-use tariff',
     exportTariff: 'Export tariff',
@@ -96,7 +142,7 @@ const COPY = {
     omCost: 'Annual O&M cost',
     payback: 'Simple payback',
     paybackDyn: 'Discounted payback',
-    npv: 'NPV (25 years)',
+    npv: (y: number) => `NPV (${y} years)`,
     irr: 'IRR',
     lcoe: 'LCOE',
     totalNet: 'Lifetime net profit',
@@ -152,11 +198,45 @@ export interface CashflowParams {
   annualDeg: number;
   lifetimeYears: number;
   discountRate: number;
+  /** 财务完整化扩展项（全部可选，缺省中性 → 与旧口径数值一致） */
+  omInflation?: number; // 运维费年通胀 %
+  tariffEscalation?: number; // 电价年升级 %
+  debtRatio?: number; // 债务融资占比 %
+  loanRate?: number; // 贷款年利率 %
+  loanTenorYears?: number; // 贷款期限年
+  incomeTaxRate?: number; // 所得税率 %
+  inverterReplaceYear?: number; // 逆变器更换年份（0=不计）
+  inverterReplaceCostPerW?: number; // 更换单位成本 元/W
+  greenCertPrice?: number; // 绿证单价 元/张（1000 kWh/张）
+  greenCertRatio?: number; // 可核发比例 %
+  carbonPrice?: number; // 碳价 元/tCO2
+  emissionFactor?: number; // tCO2/MWh
+  sensitivity?: boolean; // 是否计算敏感性（造价±20% × 电价±20% 的 IRR 矩阵）
 }
 
-/** 逐年现金流 / NPV / IRR / LCOE（纯函数） */
+/** 逐年现金流 / NPV / IRR / LCOE（纯函数）
+ *  口径约定：yieldPerKwp 为"未衰减的额定首年单位发电量"（STC 口径），
+ *  第 1 年实际发电量 = yieldPerKwp × (1 − 首年衰减)，后续逐年乘 (1 − 年衰减)。
+ *  因此从「年发电量估算 / 系统 PR 分项」取数时，应使用其"额定（未衰减）"值，
+ *  不含首年衰减的实际第 1 年产出——两处产出口径若已含首年衰减，须还原后再传入，
+ *  否则会重复扣一次首年衰减（约 2% 系统性低估）。
+ */
 export function computeCashflow(p: CashflowParams) {
   const { capacityKwp, unitCostPerW, yieldPerKwp, selfUseRatio, selfUseTariff, exportTariff, omPerKwpYear, firstYearDeg, annualDeg, lifetimeYears, discountRate } = p;
+  const omInflation = p.omInflation ?? 0;
+  const tariffEscalation = p.tariffEscalation ?? 0;
+  const debtRatio = p.debtRatio ?? 0;
+  const loanRate = p.loanRate ?? 0;
+  const loanTenorYears = p.loanTenorYears ?? 0;
+  const incomeTaxRate = p.incomeTaxRate ?? 0;
+  const inverterReplaceYear = p.inverterReplaceYear ?? 0;
+  const inverterReplaceCostPerW = p.inverterReplaceCostPerW ?? 0;
+  const greenCertPrice = p.greenCertPrice ?? 0;
+  const greenCertRatio = p.greenCertRatio ?? 0;
+  const carbonPrice = p.carbonPrice ?? 0;
+  const emissionFactor = p.emissionFactor ?? 0;
+  const wantSensitivity = p.sensitivity ?? false;
+    // 全字段校验：电价可为负、年衰减 >100%、折现率 −100% 都会污染 NPV/LCOE，必须在入口拦截
     const valid =
       Number.isFinite(capacityKwp) &&
       capacityKwp > 0 &&
@@ -164,9 +244,39 @@ export function computeCashflow(p: CashflowParams) {
       unitCostPerW > 0 &&
       Number.isFinite(yieldPerKwp) &&
       yieldPerKwp > 0 &&
+      Number.isFinite(selfUseRatio) &&
+      selfUseRatio >= 0 &&
+      selfUseRatio <= 100 &&
+      Number.isFinite(selfUseTariff) &&
+      selfUseTariff >= 0 &&
+      Number.isFinite(exportTariff) &&
+      exportTariff >= 0 &&
+      Number.isFinite(omPerKwpYear) &&
+      omPerKwpYear >= 0 &&
+      Number.isFinite(firstYearDeg) &&
+      firstYearDeg >= 0 &&
+      firstYearDeg < 100 &&
+      Number.isFinite(annualDeg) &&
+      annualDeg >= 0 &&
+      annualDeg < 100 &&
       Number.isFinite(lifetimeYears) &&
       lifetimeYears >= 5 &&
-      lifetimeYears <= 40;
+      lifetimeYears <= 40 &&
+      Number.isFinite(discountRate) &&
+      discountRate > -50 &&
+      discountRate <= 100 &&
+      Number.isFinite(omInflation) && omInflation >= -10 && omInflation <= 20 &&
+      Number.isFinite(tariffEscalation) && tariffEscalation >= -10 && tariffEscalation <= 20 &&
+      Number.isFinite(debtRatio) && debtRatio >= 0 && debtRatio <= 100 &&
+      Number.isFinite(loanRate) && loanRate >= 0 && loanRate <= 30 &&
+      Number.isFinite(loanTenorYears) && loanTenorYears >= 0 && loanTenorYears <= 40 &&
+      Number.isFinite(incomeTaxRate) && incomeTaxRate >= 0 && incomeTaxRate <= 60 &&
+      Number.isFinite(inverterReplaceYear) && inverterReplaceYear >= 0 && inverterReplaceYear <= 40 &&
+      Number.isFinite(inverterReplaceCostPerW) && inverterReplaceCostPerW >= 0 &&
+      Number.isFinite(greenCertPrice) && greenCertPrice >= 0 &&
+      Number.isFinite(greenCertRatio) && greenCertRatio >= 0 && greenCertRatio <= 100 &&
+      Number.isFinite(carbonPrice) && carbonPrice >= 0 &&
+      Number.isFinite(emissionFactor) && emissionFactor >= 0;
     if (!valid) return { valid: false as const };
 
     const capex = capacityKwp * unitCostPerW * 1000; // 元
@@ -184,28 +294,72 @@ export function computeCashflow(p: CashflowParams) {
     let paybackDyn: number | null = null;
     const flows: number[] = [-capex];
 
+    // 融资等额本息年偿付（债务比例 × CAPEX，期限内；中性时为 0）
+    const debtPrincipal = capex * (debtRatio / 100);
+    const loanR = loanRate / 100;
+    const annualDebtService =
+      debtPrincipal > 0 && loanTenorYears > 0 && loanR > 0
+        ? (debtPrincipal * loanR) / (1 - Math.pow(1 + loanR, -loanTenorYears))
+        : debtPrincipal > 0 && loanTenorYears > 0
+          ? debtPrincipal / loanTenorYears
+          : 0;
+    const replaceCost = inverterReplaceYear > 0 ? capacityKwp * inverterReplaceCostPerW * 1000 : 0;
+
+    const buildFlows = (capexMult: number, tariffMult: number): number[] => {
+      const fl: number[] = [-capex * capexMult];
+      for (let y = 1; y <= lifetimeYears; y += 1) {
+        const degFactor = (1 - firstYearDeg / 100) * Math.pow(1 - annualDeg / 100, y - 1);
+        const energy = capacityKwp * yieldPerKwp * degFactor;
+        const tariffY = blended * tariffMult * Math.pow(1 + tariffEscalation / 100, y - 1);
+        const omY = om * Math.pow(1 + omInflation / 100, y - 1);
+        const greenRev = (energy / 1000) * (greenCertRatio / 100) * greenCertPrice;
+        const carbonRev = (energy / 1000) * emissionFactor * carbonPrice;
+        const debtY = y <= loanTenorYears ? annualDebtService : 0;
+        const replaceY = y === Math.round(inverterReplaceYear) ? replaceCost : 0;
+        const preTax = energy * tariffY + greenRev + carbonRev - omY - debtY - replaceY;
+        const taxY = incomeTaxRate > 0 ? Math.max(0, preTax) * (incomeTaxRate / 100) : 0;
+        fl.push(preTax - taxY);
+      }
+      return fl;
+    };
+
     for (let y = 1; y <= lifetimeYears; y += 1) {
       const degFactor = (1 - firstYearDeg / 100) * Math.pow(1 - annualDeg / 100, y - 1);
       const energy = capacityKwp * yieldPerKwp * degFactor;
-      const revenue = energy * blended;
-      const net = revenue - om;
+      const tariffY = blended * Math.pow(1 + tariffEscalation / 100, y - 1);
+      const omY = om * Math.pow(1 + omInflation / 100, y - 1);
+      const greenRev = (energy / 1000) * (greenCertRatio / 100) * greenCertPrice;
+      const carbonRev = (energy / 1000) * emissionFactor * carbonPrice;
+      const debtY = y <= loanTenorYears ? annualDebtService : 0;
+      const replaceY = y === Math.round(inverterReplaceYear) ? replaceCost : 0;
+      const preTax = energy * tariffY + greenRev + carbonRev - omY - debtY - replaceY;
+      const taxY = incomeTaxRate > 0 ? Math.max(0, preTax) * (incomeTaxRate / 100) : 0;
+      const net = preTax - taxY;
       const df = Math.pow(1 + r, -y);
       cum += net;
       cumDisc += net * df;
       energyPv += energy * df;
-      costPv += (om * df) as number;
+      costPv += (omY + replaceY) * df + (taxY + debtY) * (incomeTaxRate > 0 || debtRatio > 0 ? 1 : 0) * df;
       if (payback === null && cum >= capex) payback = y - 1 + (capex - (cum - net)) / net;
       if (paybackDyn === null && cumDisc >= capex) paybackDyn = y - 1 + (capex - (cumDisc - net * df)) / (net * df);
       years.push({ year: y, energy, cash: net, cum: cum - capex, cumDisc: cumDisc - capex });
       flows.push(net);
     }
 
+    const sensitivity = wantSensitivity
+      ? [0.8, 1.0, 1.2].map((cm) => [0.8, 1.0, 1.2].map((tm) => {
+          const irrS = solveIrr(buildFlows(cm, tm));
+          return irrS === null ? null : irrS * 100;
+        }))
+      : null;
+
     const npv = flows.reduce((acc, cf, i) => acc + cf / Math.pow(1 + r, i), 0);
     const irr = solveIrr(flows);
     const lcoe = energyPv > 0 ? costPv / energyPv : 0;
     const totalNet = cum - capex;
+    // 评价等级必须与折现率挂钩：IRR 高于折现率才算良好，否则与界面"IRR 高于基准折现率"的结论自相矛盾
     const level: 'good' | 'normal' | 'bad' =
-      irr === null ? 'bad' : irr >= 0.08 ? 'good' : irr >= r ? 'normal' : 'bad';
+      irr === null ? 'bad' : irr >= r + 0.02 ? 'good' : irr >= r ? 'normal' : 'bad';
 
     return {
       valid: true as const,
@@ -222,6 +376,9 @@ export function computeCashflow(p: CashflowParams) {
       totalNet,
       level,
       years,
+      sensitivity,
+      annualDebtService,
+      replaceCost,
     };
 }
 
@@ -243,6 +400,18 @@ export default function CashflowIrr() {
     annualDeg,
     lifetimeYears,
     discountRate,
+    omInflation,
+    tariffEscalation,
+    debtRatio,
+    loanRate,
+    loanTenorYears,
+    incomeTaxRate,
+    inverterReplaceYear,
+    inverterReplaceCostPerW,
+    greenCertPrice,
+    greenCertRatio,
+    carbonPrice,
+    emissionFactor,
   } = state;
 
   const result = useMemo(
@@ -259,8 +428,21 @@ export default function CashflowIrr() {
         annualDeg,
         lifetimeYears,
         discountRate,
+        omInflation,
+        tariffEscalation,
+        debtRatio,
+        loanRate,
+        loanTenorYears,
+        incomeTaxRate,
+        inverterReplaceYear,
+        inverterReplaceCostPerW,
+        greenCertPrice,
+        greenCertRatio,
+        carbonPrice,
+        emissionFactor,
+        sensitivity: true,
       }),
-    [capacityKwp, unitCostPerW, yieldPerKwp, selfUseRatio, selfUseTariff, exportTariff, omPerKwpYear, firstYearDeg, annualDeg, lifetimeYears, discountRate],
+    [capacityKwp, unitCostPerW, yieldPerKwp, selfUseRatio, selfUseTariff, exportTariff, omPerKwpYear, firstYearDeg, annualDeg, lifetimeYears, discountRate, omInflation, tariffEscalation, debtRatio, loanRate, loanTenorYears, incomeTaxRate, inverterReplaceYear, inverterReplaceCostPerW, greenCertPrice, greenCertRatio, carbonPrice, emissionFactor],
   );
 
   const kpis: CalcKpiItem[] | undefined = result.valid
@@ -305,6 +487,12 @@ export default function CashflowIrr() {
               value={values.plantCapacityKw}
               onPull={(v) => setField('capacityKwp', v)}
               formatValue={(v) => v.toFixed(0)}
+            />
+            <PullValueButton
+              label={copy.pullNominalYield}
+              value={values.nominalYieldPerKwp}
+              onPull={(v) => setField('yieldPerKwp', v)}
+              formatValue={(v) => `${v.toFixed(0)} kWh/kWp`}
             />
             <div className="calc-row-2col">
               <NumberField
@@ -408,6 +596,27 @@ export default function CashflowIrr() {
                 max={20}
               />
             </div>
+            <div className="calc-group-label">{copy.groupFinance}</div>
+            <div className="calc-row-2col">
+              <NumberField label={copy.omInflation} unit="%" value={omInflation} onChange={(v) => setField('omInflation', v)} step={0.5} min={-10} max={20} />
+              <NumberField label={copy.tariffEscalation} unit="%" value={tariffEscalation} onChange={(v) => setField('tariffEscalation', v)} step={0.5} min={-10} max={20} />
+            </div>
+            <div className="calc-row-3col">
+              <NumberField label={copy.debtRatio} unit="%" value={debtRatio} onChange={(v) => setField('debtRatio', v)} step={5} min={0} max={100} />
+              <NumberField label={copy.loanRate} unit="%" value={loanRate} onChange={(v) => setField('loanRate', v)} step={0.1} min={0} max={30} />
+              <NumberField label={copy.loanTenorYears} unit={u.year} value={loanTenorYears} onChange={(v) => setField('loanTenorYears', Math.round(v))} step={1} min={0} max={40} />
+            </div>
+            <div className="calc-row-2col">
+              <NumberField label={copy.incomeTaxRate} unit="%" value={incomeTaxRate} onChange={(v) => setField('incomeTaxRate', v)} step={1} min={0} max={60} />
+              <NumberField label={copy.inverterReplaceYear} unit={u.year} value={inverterReplaceYear} onChange={(v) => setField('inverterReplaceYear', Math.round(v))} step={1} min={0} max={40} />
+            </div>
+            <NumberField label={copy.inverterReplaceCostPerW} unit={u.yuanW} value={inverterReplaceCostPerW} onChange={(v) => setField('inverterReplaceCostPerW', v)} step={0.1} min={0} />
+            <div className="calc-row-3col">
+              <NumberField label={copy.greenCertPrice} unit={locale === 'en' ? 'CNY/cert' : '元/张'} value={greenCertPrice} onChange={(v) => setField('greenCertPrice', v)} step={1} min={0} />
+              <NumberField label={copy.greenCertRatioF} unit="%" value={greenCertRatio} onChange={(v) => setField('greenCertRatio', v)} step={5} min={0} max={100} />
+              <NumberField label={copy.carbonPriceF} unit={locale === 'en' ? 'CNY/t' : '元/吨'} value={carbonPrice} onChange={(v) => setField('carbonPrice', v)} step={5} min={0} />
+            </div>
+            <NumberField label={copy.emissionFactorF} unit={locale === 'en' ? 't/MWh' : 't/MWh'} value={emissionFactor} onChange={(v) => setField('emissionFactor', v)} step={0.01} min={0} />
           </>
         }
         results={
@@ -432,7 +641,7 @@ export default function CashflowIrr() {
                 value={result.paybackDyn !== null ? result.paybackDyn.toFixed(1) : copy.noPayback}
                 unit={result.paybackDyn !== null ? (locale === 'zh' ? '年' : 'yr') : undefined}
               />
-              <ResultRow label={copy.npv} value={Math.round(result.npv).toLocaleString()} unit={u.yuan} tone={result.npv >= 0 ? 'good' : 'bad'} />
+              <ResultRow label={copy.npv(lifetimeYears)} value={Math.round(result.npv).toLocaleString()} unit={u.yuan} tone={result.npv >= 0 ? 'good' : 'bad'} />
               <ResultRow
                 label={copy.irr}
                 value={result.irr !== null ? (result.irr * 100).toFixed(2) : '—'}
@@ -466,6 +675,35 @@ export default function CashflowIrr() {
                   ))}
                 </tbody>
               </table>
+              {result.annualDebtService > 0 ? (
+                <ResultRow label={copy.debtService} value={Math.round(result.annualDebtService).toLocaleString()} unit={u.yuanYear} />
+              ) : null}
+              {result.replaceCost > 0 ? (
+                <ResultRow label={copy.replaceCostLabel} value={Math.round(result.replaceCost).toLocaleString()} unit={u.yuan} />
+              ) : null}
+              {result.sensitivity ? (
+                <>
+                  <div className="calc-group-label">{copy.sensitivityTitle}</div>
+                  <table className="calc-subtable">
+                    <thead>
+                      <tr>
+                        <th>×0.8</th>
+                        <th>×1.0</th>
+                        <th>×1.2</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.sensitivity.map((row, ri) => (
+                        <tr key={ri}>
+                          {row.map((v, ci) => (
+                            <td key={ci}>{v === null ? '—' : `${v.toFixed(1)}%`}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              ) : null}
               {result.level === 'bad' ? (
                 <ResultMessage tone="bad">
                   {copy.badMsg(result.irr !== null ? (result.irr * 100).toFixed(1) : '—', String(discountRate))}
