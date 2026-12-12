@@ -2,10 +2,10 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <!-- CSP 纵深防御：默认拒绝全部，仅放行内联脚本/样式（单文件构建需要）与 data: 图片；禁止外连、禁止插件对象 -->
+    <!-- CSP 纵深防御：默认拒绝全部，仅放行同源脚本/样式、内联脚本（单文件构建需要）与 data: 图片；禁止外连、禁止插件对象 -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="光伏工程计算工具箱 —— 8 大类 56 个常用光伏工程计算器，无需安装、本地离线使用" />
