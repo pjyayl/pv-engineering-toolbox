@@ -264,9 +264,9 @@
 
 ## 技术实现
 
-- **前端**：React 18 + TypeScript + Vite，无 UI 框架，样式全部自写 CSS（约 3000 行）
+- **前端**：React 18 + TypeScript + Vite，无 UI 框架，样式全部自写 CSS（约 3200 行）
 - **架构**：注册表模式——新增一个计算器只需三步：`modules/<分类>/Xxx.tsx` + `registry.ts` 加一条 + `componentMap.tsx` 加一行映射，布局不动
-- **单文件导出**：自实现的构建脚本把 JS/CSS 全部内联进一个 HTML（约 870 KB），无外部请求
+- **单文件导出**：自实现的构建脚本把 JS/CSS 全部内联进一个 HTML（约 1.12 MB），无外部请求
 - **桌面壳**：C++ / Win32 + WebView2，资源编译进 exe（约 1.34 MB），启动即本地加载
 - **双语**：每模块维护 `COPY = { zh, en }` 字典，单位走独立的 `components/units.ts`，避免英文模式残留中文单位
 - **参数联动**：`state/sharedValues.ts` 保存跨计算器的共享值（wk、装机容量等），供其他计算器"拉取"

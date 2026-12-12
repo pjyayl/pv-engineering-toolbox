@@ -264,10 +264,10 @@ The whole chain takes about ten minutes, against a full rebuild in Excel.
 
 ## Implementation
 
-- **Front end**: React 18 + TypeScript + Vite, no UI framework — all styling is hand-written CSS (~3000 lines)
+- **Front end**: React 18 + TypeScript + Vite, no UI framework — all styling is hand-written CSS (~3200 lines)
 - **Architecture**: registry pattern. Adding a calculator takes three edits: `modules/<category>/Xxx.tsx`, one entry in `registry.ts`, one mapping in `componentMap.tsx`. Layout code does not change
-- **Single-file export**: a custom build script inlines all JS and CSS into one HTML file (~870 KB) with zero external requests
-- **Desktop shell**: C++ / Win32 + WebView2, assets compiled into the executable (~1.06 MB), loaded from memory at startup
+- **Single-file export**: a custom build script inlines all JS and CSS into one HTML file (~1.12 MB) with zero external requests
+- **Desktop shell**: C++ / Win32 + WebView2, assets compiled into the executable (~1.33 MB), loaded from memory at startup
 - **Bilingual**: each module keeps a `COPY = { zh, en }` dictionary; units live in `components/units.ts` so English mode never leaks Chinese units
 - **Parameter linking**: `state/sharedValues.ts` holds values shared across calculators (wk, installed capacity) for other calculators to pull
 - **Persistence**: local storage for projects and inputs; calculation book entries stored locally
