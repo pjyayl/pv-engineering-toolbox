@@ -12,7 +12,9 @@ export interface CategoryMeta {
   title: string;
   /** 英文标题，用于导航多语言显示；未提供时回退到中文标题 */
   titleEn?: string;
-  /** 分类图标（emoji），用于总览卡片与侧边栏，纯展示用途，缺省时不渲染图标 */
-  icon?: string;
+  /** 一句话范围说明（总览页显示），中文 */
+  desc?: string;
+  /** 一句话范围说明，英文 */
+  descEn?: string;
   calcs: CalcMeta[];
 }

@@ -3,16 +3,14 @@ import { AlertTriangleIcon, LinkPullIcon } from './Icons';
 
 export const Field: React.FC<{
   label: string;
-  unit?: string;
   help?: string;
   /** 关联控件的 id：让 <label> 真正绑定到输入框（提供可访问名称） */
   htmlFor?: string;
   children: React.ReactNode;
-}> = ({ label, unit, help, htmlFor, children }) => (
+}> = ({ label, help, htmlFor, children }) => (
   <div className="field">
     <label className="field-label" htmlFor={htmlFor}>
       <span>{label}</span>
-      {unit ? <span className="field-label-unit">{unit}</span> : null}
     </label>
     {children}
     {help ? <div className="field-help">{help}</div> : null}
@@ -63,7 +61,7 @@ export const NumberField: React.FC<{
   const display = draft ?? (Number.isFinite(value) ? String(value) : '');
 
   return (
-    <Field label={label} help={help} unit={unit} htmlFor={id}>
+    <Field label={label} help={help} htmlFor={id}>
       <div className={`field-input-wrap ${unit ? 'has-unit' : ''}`}>
         <input
           id={id}

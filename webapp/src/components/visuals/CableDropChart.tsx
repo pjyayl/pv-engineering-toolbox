@@ -104,10 +104,10 @@ export default function CableDropChart({
             : b.dropPct <= maxCodePct
             ? 'var(--pv-solar)'
             : 'var(--pv-red-text)';
-        const fill = b.active ? toneColor : 'var(--pv-border-strong)';
+        const fill = b.active ? toneColor : 'var(--pv-chart-neutral)';
         return (
           <g key={`${b.section}-${idx}`}>
-            <rect x={cx - barW / 2} y={y} width={barW} height={h} rx="4" fill={fill} opacity={b.active ? 0.92 : 0.45} />
+            <rect x={cx - barW / 2} y={y} width={barW} height={h} rx="2" fill={fill} opacity={b.active ? 0.92 : 0.75} />
             <text
               x={cx}
               y={Math.max(padT + 10, y - 5)}

@@ -5,7 +5,8 @@ export const categories: CategoryMeta[] = [
     id: 'array',
     title: '阵列与支架设计',
     titleEn: 'Array & Mounting Design',
-    icon: '🧭',
+    desc: '阵列排布间距、最佳倾角、组串串数、单轴跟踪与配重压块',
+    descEn: 'Row spacing, tilt, string sizing, trackers and ballast',
     calcs: [
       {
         id: 'row-spacing',
@@ -35,7 +36,8 @@ export const categories: CategoryMeta[] = [
     id: 'structural',
     title: '结构荷载计算',
     titleEn: 'Structural Loads',
-    icon: '🏗️',
+    desc: '风荷载、雪荷载、檩条、屋面附加荷载、基础与锚固承载',
+    descEn: 'Wind, snow, purlins, roof loads, foundations and anchors',
     calcs: [
       { id: 'wind-load', title: '风荷载计算', titleEn: 'Wind Load', keywords: ['风荷载', 'GB50009', 'wind load'] },
       { id: 'snow-load', title: '雪荷载计算', titleEn: 'Snow Load', keywords: ['雪荷载', 'snow load'] },
@@ -93,7 +95,8 @@ export const categories: CategoryMeta[] = [
     id: 'electrical',
     title: '电气负荷与线缆',
     titleEn: 'Electrical Load & Cabling',
-    icon: '⚡',
+    desc: '电缆压降、载流量、短路热稳定、接地、防雷与配电设备选型',
+    descEn: 'Cable drop, ampacity, short-circuit, earthing, lightning and switchgear',
     calcs: [
       { id: 'cable-drop', title: '电缆压降与载流量', titleEn: 'Cable Drop & Ampacity', keywords: ['压降', '载流量', 'cable'] },
       { id: 'grounding-resistance', title: '接地电阻计算', titleEn: 'Grounding Resistance', keywords: ['接地', 'grounding'] },
@@ -160,7 +163,8 @@ export const categories: CategoryMeta[] = [
     id: 'generation',
     title: '发电量与效率',
     titleEn: 'Generation & Efficiency',
-    icon: '📈',
+    desc: '发电量、PR 损失分解、组件衰减、单二极管模型与逐时模拟',
+    descEn: 'Yield, PR loss breakdown, degradation, single-diode model and hourly simulation',
     calcs: [
       { id: 'annual-generation', title: '年发电量估算', titleEn: 'Annual Generation Estimate', keywords: ['发电量', 'generation'] },
       { id: 'degradation-table', title: '组件效率衰减', titleEn: 'Module Degradation', keywords: ['衰减', 'degradation'] },
@@ -212,7 +216,8 @@ export const categories: CategoryMeta[] = [
     id: 'area',
     title: '面积与物料估算',
     titleEn: 'Area & Material Estimate',
-    icon: '📐',
+    desc: '场地可装容量、组件排布尺寸、钢材与混凝土用量估算',
+    descEn: 'Site capacity, array layout dimensions, steel and concrete quantities',
     calcs: [
       {
         id: 'module-area-density',
@@ -239,7 +244,8 @@ export const categories: CategoryMeta[] = [
     id: 'carbon',
     title: '碳排放 / 减排',
     titleEn: 'Carbon Emissions',
-    icon: '🌱',
+    desc: '减排量、绿证收益与碳资产测算',
+    descEn: 'Emission reduction, green certificate and carbon revenue',
     calcs: [
       { id: 'carbon-reduction', title: '碳减排量计算', titleEn: 'Carbon Reduction', keywords: ['碳减排', 'carbon'] },
     ],
@@ -248,7 +254,8 @@ export const categories: CategoryMeta[] = [
     id: 'storage',
     title: '储能系统',
     titleEn: 'Energy Storage',
-    icon: '🔋',
+    desc: '电池容量、PCS 选型、备电时长、调度与峰谷套利',
+    descEn: 'Battery capacity, PCS sizing, backup runtime, dispatch and arbitrage',
     calcs: [
       { id: 'battery-capacity', title: '离网蓄电池容量', titleEn: 'Off-grid Battery Capacity', keywords: ['蓄电池', 'battery'] },
       {
@@ -305,7 +312,8 @@ export const categories: CategoryMeta[] = [
     id: 'economics',
     title: '经济性与收益',
     titleEn: 'Economics & Returns',
-    icon: '💰',
+    desc: '现金流、IRR、投资回收期与储能经济性',
+    descEn: 'Cashflow, IRR, payback and storage economics',
     calcs: [
       {
         id: 'cashflow-irr',

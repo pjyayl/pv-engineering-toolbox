@@ -160,8 +160,6 @@ export const App = () => {
                 onSelect={handleSelect}
                 favorites={favorites}
                 recents={recents}
-                isFavorite={isFavorite}
-                onToggleFavorite={toggleFavorite}
               />
             )}
           </div>
