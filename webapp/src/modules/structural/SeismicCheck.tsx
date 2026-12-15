@@ -220,7 +220,7 @@ export default function SeismicCheck() {
           result ? (
             <>
               <ResultRow label={copy.geq} value={result.geqKn.toFixed(1)} unit="kN" />
-              <ResultRow label={copy.alphaMax} value={`${result.alphaEff.toFixed(3)}（${locale === 'en' ? 'incl. site factor' : '含场地系数修正'}）`} />
+              <ResultRow label={copy.alphaMax} value={`${result.alphaEff.toFixed(3)} ${locale === 'en' ? '(incl. site factor)' : '（含场地系数修正）'}`} />
               <ResultRow label={copy.feK} value={result.feK.toFixed(1)} unit="kN" tone="good" />
               <ResultRow label={copy.overturning} value={result.overturning.toFixed(1)} unit="kN·m" />
               <ResultRow label={copy.anchorDemand} value={result.anchorDemand.toFixed(2)} unit="kN" tone={result.ok ? 'good' : 'bad'} />

@@ -3,7 +3,7 @@ import { CalcPage, CalcGrid, ResultRow, ResultMessage, CalcKpiItem } from '../..
 import { NumberField } from '../../components/fields';
 import { useLocale } from '../../i18n/LocaleContext';
 import { useCalcState } from '../../hooks/useCalcState';
-import { solarDeclination, solarPosition, DEG } from './solarEngine';
+import { solarDeclination, solarPosition, cosIncidence, DEG } from './solarEngine';
 
 const DEFAULTS = {
   lat: 34,
@@ -22,7 +22,7 @@ const COPY = {
     title: '单轴跟踪支架计算',
     description:
       '按太阳位置反解水平单轴跟踪的理想旋转角，叠加回溯（backtracking）与机械限位约束，给出该时刻可实现的跟踪角、相对固定倾角的瞬时增益，并校核大风停机角与停机风速。用于地面电站跟踪方案比选。',
-    note: '水平单轴（轴线南北向）：理想角由太阳方位角直接给出 θideal = atan2 几何式，本工具用入射角最小化 + 回溯几何约束 θbt = acos(min(1, pitch/(chord·sinθsol))) 的工程近似；回溯仅在太阳高度角较低的清晨/傍晚起作用。跟踪增益为瞬时直射几何增益（cosθ 改善），年增益受散射占比与云量影响显著低于瞬时峰值。',
+    note: '按轴线 3D 向量（倾角轴 + 方位偏差）求解最佳跟踪滚转角，并按 Anderson-Mikofski 几何推导邻排零遮挡回溯极限（仅太阳高度较低时起作用），叠加上下机械限位 ±55°。瞬时增益为直射 cosθ 改善，年增益受散射与云量影响显著低于瞬时峰值。',
     groupTracker: '跟踪参数',
     groupSun: '太阳时刻',
     lat: '纬度（带符号）',
@@ -35,11 +35,11 @@ const COPY = {
     hourFloat: '时刻（真太阳时）',
     dayOfYear: '日期（年积日 1–365）',
     sunAlt: '太阳高度角',
-    sunAz: '太阳方位角（偏南）',
-    idealAngle: '理想跟踪角',
+    sunAz: '太阳方位角（正北0°·东−·西+）',
+    idealAngle: '理想跟踪角（−东 / +西）',
     appliedAngle: '实际跟踪角（回溯/限位后）',
     limitAngle: '机械限位角',
-    backtrackAngle: '回溯约束角',
+    backtrackAngle: '回溯约束角（90°=未触发）',
     incidentGain: '相对固定 30° 的瞬时直射增益',
     stowVerdict: '大风工况',
     stowStateOk: '跟踪运行',
@@ -56,7 +56,7 @@ const COPY = {
     title: 'Single-Axis Tracker',
     description:
       'Back-solves the ideal rotation angle of a horizontal single-axis tracker from the sun position, applies backtracking and mechanical limits, gives the achievable angle and instantaneous gain vs a fixed 30° plane, and checks high-wind stow.',
-    note: 'Horizontal single-axis (N–S axis): ideal angle from sun geometry; backtracking uses the engineering constraint θbt = acos(min(1, pitch/(chord·sinθsol))), active only at low sun angles. Instantaneous gain is a direct-beam cosθ improvement — annual gain is far lower once diffuse share and cloud are included.',
+    note: 'Solves the ideal roll angle from 3D tracker axis geometry (axis tilt + azimuth) and applies Anderson-Mikofski backtracking when low sun threatens adjacent rows, plus ±55° mechanical stops. Instantaneous beam gain exceeds annual energy gain due to diffuse irradiance and clouds.',
     groupTracker: 'Tracker parameters',
     groupSun: 'Sun time',
     lat: 'Latitude (signed)',
@@ -69,11 +69,11 @@ const COPY = {
     hourFloat: 'Time (true solar)',
     dayOfYear: 'Day of year (1–365)',
     sunAlt: 'Solar altitude',
-    sunAz: 'Solar azimuth (from south)',
-    idealAngle: 'Ideal tracking angle',
+    sunAz: 'Solar azimuth (0°=N, −E/+W)',
+    idealAngle: 'Ideal tracking angle (−E / +W)',
     appliedAngle: 'Achievable angle (after limits)',
     limitAngle: 'Mechanical limit angle',
-    backtrackAngle: 'Backtracking limit angle',
+    backtrackAngle: 'Backtracking cap (90° = inactive)',
     incidentGain: 'Instantaneous beam gain vs fixed 30°',
     stowVerdict: 'High-wind state',
     stowStateOk: 'Tracking',
@@ -117,34 +117,59 @@ export function computeSingleAxisTracker(p: SingleAxisParams) {
 
   const decl = solarDeclination(dayOfYear);
   const pos = solarPosition(lat, decl, hourFloat);
-  const altRad = pos.altitudeDeg * DEG;
-  const azRad = (pos.azimuthDeg - axisAzimuthDev) * DEG;
-
-  // 理想跟踪角：使组件法向与太阳入射面在跟踪平面内对齐（水平轴简化式）
-  // θideal = atan2(sinAz·cosAlt, sinAlt) 再叠加转轴倾角修正
-  const idealRaw = Math.atan2(Math.sin(azRad) * Math.cos(altRad), Math.max(1e-9, Math.sin(altRad)));
-  const idealAngle = (idealRaw / DEG + axisTiltDeg) % 360;
-  const idealNorm = idealAngle > 180 ? idealAngle - 360 : idealAngle;
-
-  // 回溯约束：θbt = acos(min(1, pitch/(chord·max(sinAlt,ε))))，太阳低时起作用
-  const sinAlt = Math.max(0.02, Math.sin(altRad));
-  const btArg = Math.min(1, pitchM / (chordM * sinAlt));
-  const backtrackAngle = Math.acos(btArg) / DEG;
-
-  // 机械限位（典型 ±52°~±60°，取 55°）
+  const belowHorizon = pos.altitudeDeg <= 0;
   const limitAngle = 55;
-  const clampedIdeal = Math.max(-limitAngle, Math.min(limitAngle, idealNorm));
-  const appliedAngle = Math.max(-backtrackAngle, Math.min(backtrackAngle, clampedIdeal));
 
-  // 瞬时直射增益：跟踪后入射角余弦 vs 固定 30° 南向倾角的入射角余弦（复用太阳引擎球面余弦公式）
-  const cosFixed = Math.max(
-    0,
-    Math.sin(decl * DEG) * Math.sin(lat * DEG) * Math.cos(30 * DEG) -
-      Math.sin(decl * DEG) * Math.cos(lat * DEG) * Math.sin(30 * DEG) +
-      Math.cos(decl * DEG) * Math.cos(lat * DEG) * Math.cos(30 * DEG) * Math.cos(((hourFloat - 12) * 15) * DEG) +
-      Math.cos(decl * DEG) * Math.sin(lat * DEG) * Math.sin(30 * DEG) * Math.cos(((hourFloat - 12) * 15) * DEG),
-  );
-  const cosTracking = Math.max(0, Math.cos((appliedAngle - pos.azimuthDeg) * DEG) * Math.cos(altRad) + Math.sin(appliedAngle * DEG) * Math.sin(altRad));
+  if (belowHorizon) {
+    return {
+      sunAlt: pos.altitudeDeg,
+      sunAz: pos.azimuthDeg,
+      idealAngle: 0,
+      appliedAngle: 0,
+      limitAngle,
+      backtrackAngle: 0,
+      gainPct: 0,
+      stowTriggered: operatingWindMs >= stowWindMs,
+      belowHorizon: true,
+    };
+  }
+
+  // solarPosition 方位角约定：0°=正北、−90°=正东、+90°=正西、±180°=正南 → 对应 (East, North, Up) 太阳向量
+  const altRad = pos.altitudeDeg * DEG;
+  const azRad = pos.azimuthDeg * DEG;
+  const sE = -Math.cos(altRad) * Math.sin(azRad);
+  const sN = Math.cos(altRad) * Math.cos(azRad);
+  const sU = Math.sin(altRad);
+
+  // 转轴标准基：axisAzimuthDev 为转轴朝南面的方位偏差 γ（西正东负），axisTiltDeg 为轴向向南倾斜角 βa
+  const psi = axisAzimuthDev * DEG;
+  const betaA = axisTiltDeg * DEG;
+  const eEastX = Math.cos(psi);
+  const eEastY = -Math.sin(psi);
+  const n0X = -Math.sin(psi) * Math.sin(betaA);
+  const n0Y = -Math.cos(psi) * Math.sin(betaA);
+  const n0Z = Math.cos(betaA);
+
+  // 太阳在跟踪平面（与轴垂直的跨向平面）内的正交投影分量：正值向西跟踪（θ>0）
+  const sW = -(sE * eEastX + sN * eEastY);
+  const sN0 = sE * n0X + sN * n0Y + sU * n0Z;
+
+  // 理想滚转角 θideal = atan2(sW, max(ε, sN0))，范围 (-90°, +90°)
+  const idealNorm = Math.atan2(sW, Math.max(1e-9, sN0)) / DEG;
+
+  // Anderson-Mikofski / NREL 无遮挡回溯边界：cos(θideal − θ) ≤ (pitch/chord)·cos(θideal)
+  const absIdeal = Math.abs(idealNorm);
+  const btRhs = (pitchM / chordM) * Math.cos(absIdeal * DEG);
+  const backtrackAngle =
+    btRhs < 1 && absIdeal > 1e-6 ? Math.max(0, absIdeal - Math.acos(Math.max(0, btRhs)) / DEG) : 90;
+
+  const effectiveLimit = Math.min(limitAngle, backtrackAngle);
+  const appliedAngle = Math.max(-effectiveLimit, Math.min(effectiveLimit, idealNorm));
+
+  // 瞬时直射增益：跟踪法向与太阳夹角余弦 vs 同半球 30° 固定倾角（南半球朝北 γ=180°）
+  const appRad = appliedAngle * DEG;
+  const cosTracking = Math.max(0, Math.cos(appRad) * sN0 + Math.sin(appRad) * sW);
+  const cosFixed = Math.max(0, cosIncidence(lat, decl, hourFloat, 30, lat >= 0 ? 0 : 180));
   const gainPct = cosFixed > 1e-9 ? (cosTracking / cosFixed - 1) * 100 : 0;
 
   const stowTriggered = operatingWindMs >= stowWindMs;
@@ -158,7 +183,7 @@ export function computeSingleAxisTracker(p: SingleAxisParams) {
     backtrackAngle,
     gainPct,
     stowTriggered,
-    belowHorizon: pos.altitudeDeg <= 0,
+    belowHorizon: false,
   };
 }
 

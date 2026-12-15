@@ -59,7 +59,7 @@ const COPY = {
     title: '倾斜面辐射量换算（POA）',
     description:
       '把水平面年总辐射量（GHI）用 HDKR 模型转置到组件倾斜面，分解直射/散射分量，给出年 POA 总量、年均增益与各分量占比。用于年发电量估算的输入校核与倾角/方位敏感性对比。',
-    note: 'HDKR 模型：散射按各向异性指数 f = √(DNI/GHI) 加权天空漫射与地平带亮斑，地面反射按 albedo 计入。本工具用全年等效合成日出角近似，适合方案阶段快速估算；精确逐时模拟请使用气象站逐时数据或专业软件。',
+    note: '使用 12 个代表日晴空形状归一并按年 DNI 分配直射/散射份额，再以 HDKR（各向异性指数 A、地平带亮斑 f）逐时转置，背面按各向同性地面+天空视因子计入；适合方案阶段快速估算，生产模拟请以气象站逐时数据或 PVsyst 为准。',
     climateGroup: '气候区预设（年总量口径）',
     geoGroup: '安装几何',
     radGroup: '水平面辐射与地表参数',
@@ -94,7 +94,7 @@ const COPY = {
     title: 'Plane-of-Array Irradiance (POA Transposition)',
     description:
       'Transposes horizontal global irradiation (GHI) onto the tilted module plane with the HDKR model, splitting beam/diffuse components to give annual POA, annual gain and component shares. For generation-estimate inputs and tilt/azimuth sensitivity.',
-    note: 'HDKR model: diffuse is split into an isotropic sky term and a horizon-brightening term weighted by the anisotropy index f = √(DNI/GHI); ground reflection uses albedo. A single annual-equivalent sun path is used — suitable for planning-stage estimates; use hourly weather data for production-grade simulation.',
+    note: 'Synthesizes 12 representative days scaled to annual GHI with DNI-calibrated beam share, then transposes hourly via HDKR (anisotropy A, horizon brightening f) plus isotropic rear irradiance — planning-stage accuracy; use hourly TMY data or PVsyst for bankable yields.',
     climateGroup: 'Climate presets (annual totals)',
     geoGroup: 'Mounting geometry',
     radGroup: 'Horizontal irradiation & surface',
@@ -273,14 +273,14 @@ export default function PoaIrradiance() {
             <div className="calc-group-label">{copy.radGroup}</div>
             <NumberField
               label={copy.ghi}
-              unit="kWh/m²·年"
+              unit={locale === 'en' ? 'kWh/m²·yr' : 'kWh/m²·年'}
               value={ghi}
               onChange={(v) => setField('ghi', v)}
               step={50}
               min={0}
               rangeHint={{ min: 800, max: 2200, message: locale === 'en' ? 'Annual GHI in China typically ranges 800–2200 kWh/m²' : '我国年 GHI 通常在 800～2200 kWh/m² 之间' }}
             />
-            <NumberField label={copy.dni} unit="kWh/m²·年" value={dni} onChange={(v) => setField('dni', v)} step={50} min={0} />
+            <NumberField label={copy.dni} unit={locale === 'en' ? 'kWh/m²·yr' : 'kWh/m²·年'} value={dni} onChange={(v) => setField('dni', v)} step={50} min={0} />
             <NumberField
               label={copy.albedo}
               value={albedo}
@@ -301,8 +301,8 @@ export default function PoaIrradiance() {
               <ResultRow label={copy.skyDiffuse} value={result.skyDiffuse.toFixed(1)} unit="kWh/m²" />
               <ResultRow label={copy.horizonBright} value={result.horizonBright.toFixed(1)} unit="kWh/m²" />
               <ResultRow label={copy.groundReflected} value={result.groundReflected.toFixed(1)} unit="kWh/m²" />
-              <ResultRow label={copy.poaTotal} value={result.poaTotal.toFixed(0)} unit="kWh/m²·年" tone="good" />
-              <ResultRow label={copy.poaRear} value={result.poaRearIsotropic.toFixed(0)} unit="kWh/m²·年" />
+              <ResultRow label={copy.poaTotal} value={result.poaTotal.toFixed(0)} unit={locale === 'en' ? 'kWh/m²·yr' : 'kWh/m²·年'} tone="good" />
+              <ResultRow label={copy.poaRear} value={result.poaRearIsotropic.toFixed(0)} unit={locale === 'en' ? 'kWh/m²·yr' : 'kWh/m²·年'} />
               <ResultRow label={copy.gain} value={result.gainPct.toFixed(1)} unit="%" tone={result.gainPct >= 0 ? 'good' : 'warn'} />
               <ResultRow label={copy.avgDaily} value={result.avgDaily.toFixed(2)} unit="kWh/m²/d" />
               <ResultRow label={copy.shareBeam} value={result.beamShare.toFixed(1)} unit="%" />

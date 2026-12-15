@@ -35,8 +35,8 @@ export interface SolarPositionResult {
 
 /**
  * 太阳位置（真太阳时）。latDeg 带符号（北正南负），declinationDeg 带符号。
- * 方位角返回"相对正南顺时针为正、西正东负"的等效偏差量，倾斜面转置公式直接使用；
- * 南半球太阳中午在正北，公式以 sinφ/cosφ 的符号自然处理，zenith/altitude 对两半球均正确。
+ * 方位角以正北为 0°、东负西正（因此北半球正午在正南 ±180°，南半球正午在正北 0°）；
+ * cosIncidence 仍按组件方位角偏差 γ（正南为 0°、西正东负，仅适用于朝南基准或按对应半球调整）。
  */
 export function solarPosition(latDeg: number, declinationDeg: number, hourFloat: number): SolarPositionResult {
   const phi = deg2rad(latDeg);
@@ -244,48 +244,99 @@ export interface AnnualSynthesisResult {
 
 const REPRESENTATIVE_DAYS = [15, 46, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349];
 
-export function synthesizeAnnual(input: AnnualSynthesisInput): AnnualSynthesisResult | null {
-  const { latDeg, tiltDeg, azimuthDevDeg, annualGhi, albedo } = input;
-  if (!Number.isFinite(latDeg) || Math.abs(latDeg) > 90) return null;
-  if (!Number.isFinite(tiltDeg) || tiltDeg < 0 || tiltDeg > 90) return null;
-  if (!Number.isFinite(annualGhi) || annualGhi < 0) return null;
-  if (!Number.isFinite(albedo) || albedo < 0 || albedo > 1) return null;
+export interface SynthesizedSolarHour {
+  day: number;
+  month: number;
+  hour: number;
+  ghi: number;
+  dni: number;
+  dhi: number;
+  decl: number;
+  cosZenith: number;
+  altitudeDeg: number;
+}
 
-  const annualDni = Number.isFinite(input.annualDniApprox) && (input.annualDniApprox as number) >= 0
-    ? (input.annualDniApprox as number)
+/**
+ * 12 个代表日逐时辐射序列合成（被 POA 转置与 8760 逐时模拟共用）：
+ * 按晴空形状归一到目标年 GHI，并按年 DNI 估算水平直射占比直接分配直射/散射，
+ * 确保年 DNI 变化真实改变直射/散射比重（不会被年 GHI 归一抵消）。
+ */
+export function synthesizeSolarHours(
+  latDeg: number,
+  annualGhi: number,
+  annualDniApprox?: number,
+): { hours: SynthesizedSolarHour[]; dayWeight: number } | null {
+  if (!Number.isFinite(latDeg) || Math.abs(latDeg) > 90) return null;
+  if (!Number.isFinite(annualGhi) || annualGhi < 0) return null;
+
+  const annualDni = Number.isFinite(annualDniApprox) && (annualDniApprox as number) >= 0
+    ? (annualDniApprox as number)
     : annualGhi * 0.75;
-  // 直射占比目标：年水平直射 ≈ DNI(法向年积分) × 年均 cosθz 权重（≈0.55）。
-  // 关键：对合成序列做 Erbs 分解时，Kt 整体缩放会被年归一抵消、直射占比恒定偏高，
-  // 故分解不走 Kt→Kd 反推，改为按目标太阳高度角权重直接分配直射/散射：
-  // 逐时直射份额 ∝ sin(alt)^0.7（晴空形状），归一到目标年水平直射量；散射 = GHI − 直射。
   const targetBeamShare = annualGhi > 0 ? clamp((annualDni * 0.55) / annualGhi, 0.05, 0.95) : 0.5;
-  const buildSamples = () => {
-    const list: Array<{ day: number; hour: number; ghiShape: number; beamWeight: number }> = [];
-    let tot = 0;
-    for (const day of REPRESENTATIVE_DAYS) {
-      const decl = solarDeclination(day);
-      for (let h = 0; h < 24; h += 1) {
-        const hourFloat = h + 0.5;
-        const { altitudeDeg, cosZenith } = solarPosition(latDeg, decl, hourFloat);
-        if (altitudeDeg <= 0 || cosZenith <= 0) continue;
-        const gext = SOLAR_CONSTANT * extraterrestrialFactor(day) * cosZenith;
-        const shape = clamp(Math.pow(Math.sin(deg2rad(altitudeDeg)), 0.7), 0, 1);
-        const ghiShape = gext * shape;
-        list.push({ day, hour: hourFloat, ghiShape, beamWeight: ghiShape });
-        tot += ghiShape;
-      }
+
+  const list: Array<{
+    day: number;
+    month: number;
+    hour: number;
+    ghiShape: number;
+    beamWeight: number;
+    decl: number;
+    cosZenith: number;
+    altitudeDeg: number;
+  }> = [];
+  let shapeTotal = 0;
+  REPRESENTATIVE_DAYS.forEach((day, month) => {
+    const decl = solarDeclination(day);
+    for (let h = 0; h < 24; h += 1) {
+      const hourFloat = h + 0.5;
+      const { altitudeDeg, cosZenith } = solarPosition(latDeg, decl, hourFloat);
+      if (altitudeDeg <= 0 || cosZenith <= 0) continue;
+      const gext = SOLAR_CONSTANT * extraterrestrialFactor(day) * cosZenith;
+      const shape = clamp(Math.pow(Math.sin(deg2rad(altitudeDeg)), 0.7), 0, 1);
+      const ghiShape = gext * shape;
+      list.push({ day, month, hour: hourFloat, ghiShape, beamWeight: ghiShape, decl, cosZenith, altitudeDeg });
+      shapeTotal += ghiShape;
     }
-    return { list, tot };
-  };
-  const builtFinal = buildSamples();
-  const samples = builtFinal.list;
-  const shapeTotal = builtFinal.tot;
+  });
   if (shapeTotal <= 0) return null;
-  // 代表日合成：每个代表日的逐时形状代表该月约 30.4 天；年积分 = Σ样本 × (365.25/12)。
-  // scale 把形状年积分归一到目标 annualGhi（Wh 口径），再逐样本转置积分（样本值已含 scale）。
+
   const dayWeight = 365.25 / 12;
   const shapeAnnualWh = shapeTotal * dayWeight;
   const scale = (annualGhi * 1000) / Math.max(shapeAnnualWh, 1e-9);
+  const ghiSamples = list.map((s) => s.ghiShape * scale);
+  const wGhiSum = list.reduce((acc, s, i) => acc + s.beamWeight * ghiSamples[i], 0);
+  const ghiTotal = ghiSamples.reduce((a2, v) => a2 + v, 0);
+  const beamK = wGhiSum > 0 ? (targetBeamShare * ghiTotal) / wGhiSum : 0;
+
+  const hours: SynthesizedSolarHour[] = list.map((s, idx) => {
+    const ghi = ghiSamples[idx];
+    const beamHorizontal = Math.min(ghi, ghi * beamK * s.beamWeight);
+    const dhi = Math.max(0, ghi - beamHorizontal);
+    const dni = s.cosZenith > 1e-6 ? beamHorizontal / s.cosZenith : 0;
+    return {
+      day: s.day,
+      month: s.month,
+      hour: s.hour,
+      ghi,
+      dni,
+      dhi,
+      decl: s.decl,
+      cosZenith: s.cosZenith,
+      altitudeDeg: s.altitudeDeg,
+    };
+  });
+
+  return { hours, dayWeight };
+}
+
+export function synthesizeAnnual(input: AnnualSynthesisInput): AnnualSynthesisResult | null {
+  const { latDeg, tiltDeg, azimuthDevDeg, annualGhi, albedo } = input;
+  if (!Number.isFinite(tiltDeg) || tiltDeg < 0 || tiltDeg > 90) return null;
+  if (!Number.isFinite(albedo) || albedo < 0 || albedo > 1) return null;
+
+  const synthesized = synthesizeSolarHours(latDeg, annualGhi, input.annualDniApprox);
+  if (!synthesized) return null;
+  const { hours, dayWeight } = synthesized;
 
   let poaFront = 0;
   let beam = 0;
@@ -295,24 +346,18 @@ export function synthesizeAnnual(input: AnnualSynthesisInput): AnnualSynthesisRe
   let poaRearIsotropic = 0;
   let ghiAnnual = 0;
 
-  // 逐时直射份额：以样本 GHI 为基数按权重分配，使年水平直射份额恰等于 targetBeamShare。
-  // share_t ∝ beamWeight_t，归一常数 k 由 Σ k·w_t·GHI_t = targetBeamShare × ΣGHI_t 解出。
-  const ghiSamples = samples.map((s) => s.ghiShape * scale);
-  const wGhiSum = samples.reduce((acc, s, i) => acc + s.beamWeight * ghiSamples[i], 0);
-  const ghiTotal = ghiSamples.reduce((a2, v) => a2 + v, 0);
-  const beamK = wGhiSum > 0 ? (targetBeamShare * ghiTotal) / wGhiSum : 0;
   void extraterrestrialHorizontal;
-  for (let idx = 0; idx < samples.length; idx += 1) {
-    const s = samples[idx];
-    const ghi = ghiSamples[idx];
-    const decl = solarDeclination(s.day);
-    const beamHorizontal = Math.min(ghi, ghi * beamK * s.beamWeight);
-    const dhi = Math.max(0, ghi - beamHorizontal);
-    const { cosZenith } = solarPosition(latDeg, decl, s.hour);
-    const dni = cosZenith > 1e-6 ? beamHorizontal / cosZenith : 0;
+  for (const s of hours) {
     const tr = transposeHourly({
-      ghi, dni, dhi, latDeg, declinationDeg: decl, hourFloat: s.hour,
-      tiltDeg, azimuthDevDeg, albedo,
+      ghi: s.ghi,
+      dni: s.dni,
+      dhi: s.dhi,
+      latDeg,
+      declinationDeg: s.decl,
+      hourFloat: s.hour,
+      tiltDeg,
+      azimuthDevDeg,
+      albedo,
     });
     poaFront += tr.poaFront;
     beam += tr.beam;
@@ -320,7 +365,7 @@ export function synthesizeAnnual(input: AnnualSynthesisInput): AnnualSynthesisRe
     horizonBright += tr.horizonBright;
     groundReflected += tr.groundReflected;
     poaRearIsotropic += tr.poaRearIsotropic;
-    ghiAnnual += ghi;
+    ghiAnnual += s.ghi;
   }
 
   return {
@@ -331,6 +376,6 @@ export function synthesizeAnnual(input: AnnualSynthesisInput): AnnualSynthesisRe
     groundReflected: (groundReflected * dayWeight) / 1000,
     poaRearIsotropic: (poaRearIsotropic * dayWeight) / 1000,
     ghiCheck: (ghiAnnual * dayWeight) / 1000,
-    hoursUsed: samples.length,
+    hoursUsed: hours.length,
   };
 }

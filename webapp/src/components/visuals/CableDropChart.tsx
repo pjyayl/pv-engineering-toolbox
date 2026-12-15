@@ -28,8 +28,8 @@ export default function CableDropChart({
       ? candidates.slice(0, 6)
       : [{ section: 0, dropPct, active: true }];
 
-  const padL = 38;
-  const padR = 16;
+  const padL = 24;
+  const padR = 24;
   const padT = 32;
   const padB = 26;
   const width = 420;
@@ -107,7 +107,7 @@ export default function CableDropChart({
         const fill = b.active ? toneColor : 'var(--pv-chart-neutral)';
         return (
           <g key={`${b.section}-${idx}`}>
-            <rect x={cx - barW / 2} y={y} width={barW} height={h} rx="2" fill={fill} opacity={b.active ? 0.92 : 0.75} />
+            <rect x={cx - barW / 2} y={y} width={barW} height={h} rx="4" fill={fill} opacity={b.active ? 0.92 : 0.72} />
             <text
               x={cx}
               y={Math.max(padT + 10, y - 5)}

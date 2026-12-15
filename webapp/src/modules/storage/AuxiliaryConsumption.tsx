@@ -153,7 +153,7 @@ export default function AuxiliaryConsumption() {
               <NumberField label={copy.dischargeEff} unit="%" value={dischargeEff} onChange={(v) => setField('dischargeEff', v)} step={1} min={50} max={100} />
             </div>
             <div className="calc-row-2col">
-              <NumberField label={copy.dailyThroughput} unit="kWh/日" value={dailyThroughputKwh} onChange={(v) => setField('dailyThroughputKwh', v)} step={100} min={1} />
+              <NumberField label={copy.dailyThroughput} unit={locale === 'en' ? 'kWh/day' : 'kWh/日'} value={dailyThroughputKwh} onChange={(v) => setField('dailyThroughputKwh', v)} step={100} min={1} />
               <NumberField label={copy.electricityPrice} unit={locale === 'en' ? 'CNY/kWh' : '元/kWh'} value={electricityPrice} onChange={(v) => setField('electricityPrice', v)} step={0.05} min={0} />
             </div>
           </>

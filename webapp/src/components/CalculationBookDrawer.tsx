@@ -331,7 +331,7 @@ export default function CalculationBookDrawer({
             {entry.summary ? <p className="book-print-summary">{entry.summary}</p> : null}
           </div>
         ))}
-        <p className="print-disclaimer">{t.printDisclaimer(new Date().toLocaleString())}</p>
+        <p className="print-disclaimer">{t.printDisclaimer(new Date().toLocaleString(), activeProject.name)}</p>
       </section>
     </>
   );

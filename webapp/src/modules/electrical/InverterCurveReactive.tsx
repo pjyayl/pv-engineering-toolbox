@@ -35,13 +35,15 @@ const COPY = {
     targetPf: '目标功率因数',
     loadRatio: '负载率 x = Pdc/Pac',
     effNow: '当前负载率效率 η',
-    acOut: '交流输出功率',
-    lossNow: '逆变器损耗',
+    acOut: '当前有功输出 P',
+    acFromDc: '直流可支撑交流出力 Pdc·η（限额内）',
+    lossNow: '逆变转换损耗 Pdc·(1−η)',
     qRequired: '所需无功功率 Q（目标 PF）',
     qMax: '最大可提供无功 Qmax',
     pfAchievable: '可达功率因数范围',
     qMargin: '无功裕度（Qmax − Qreq）',
     okMsg: (q: string, m: string) => `目标 PF 下所需无功 ${q} kvar，距能力上限还有 ${m} kvar 裕度，调度可实现。`,
+    dcShortMsg: (reqP: string, maxDcAc: string) => `目标有功 ${reqP} kW 超过当前直流输入可支撑上限 ${maxDcAc} kW，请核对直流输入或降负荷运行。`,
     qFailMsg: (q: string, mx: string) => `所需无功 ${q} kvar 超过能力上限 ${mx} kvar，当前有功下无法达到目标 PF，请降有功或增配 SVG/STATCOM。`,
     invalidMsg: '请输入有效值：额定容量/有功/直流输入须大于 0，有功不得超过额定，效率点 0～100%，目标 PF 在 (0, 1]。',
     kpiEff: '负载率效率',
@@ -67,13 +69,15 @@ const COPY = {
     targetPf: 'Target power factor',
     loadRatio: 'Loading ratio x = Pdc/Pac',
     effNow: 'Efficiency at this loading η',
-    acOut: 'AC output power',
-    lossNow: 'Inverter loss',
+    acOut: 'Active output P',
+    acFromDc: 'AC supported by DC input Pdc·η',
+    lossNow: 'Conversion loss Pdc·(1−η)',
     qRequired: 'Required reactive Q (target PF)',
     qMax: 'Max reactive capability Qmax',
     pfAchievable: 'Achievable PF range',
     qMargin: 'Reactive margin (Qmax − Qreq)',
     okMsg: (q: string, m: string) => `Target PF needs ${q} kvar with ${m} kvar margin to the capability limit — dispatch is feasible.`,
+    dcShortMsg: (reqP: string, maxDcAc: string) => `Active power ${reqP} kW exceeds DC-supported AC cap ${maxDcAc} kW — raise DC input or derate P.`,
     qFailMsg: (q: string, mx: string) => `Required Q ${q} kvar exceeds the ${mx} kvar capability at this active power — reduce P or add SVG/STATCOM.`,
     invalidMsg: 'Enter valid values: rated/active/DC input > 0, active ≤ rated, efficiencies 0–100%, target PF in (0, 1].',
     kpiEff: 'Efficiency',
@@ -124,7 +128,9 @@ export function computeInverterCurve(p: InverterCurveParams) {
   eta = etaNorm(eta) / 100;
 
   const acOut = operatingPowerKw;
-  const loss = dcInputKw - acOut;
+  const acMaxFromDc = Math.min(acRatedKw, dcInputKw * eta);
+  const loss = dcInputKw * (1 - eta);
+  const dcSufficient = operatingPowerKw <= dcInputKw * eta + 1e-6;
   const qMax = Math.sqrt(Math.max(0, acRatedKw * acRatedKw - operatingPowerKw * operatingPowerKw));
   const qRequired = pfMode === 'unity' ? 0 : operatingPowerKw * Math.tan(Math.acos(Math.min(1, targetPf)));
   const pfMinAchievable = acRatedKw > 0 ? operatingPowerKw / acRatedKw : 1;
@@ -134,6 +140,8 @@ export function computeInverterCurve(p: InverterCurveParams) {
     loadRatio: x,
     eta,
     acOut,
+    acMaxFromDc,
+    dcSufficient,
     lossNow: Math.max(0, loss),
     qRequired,
     qMax,
@@ -204,11 +212,15 @@ export default function InverterCurveReactive() {
               <ResultRow label={copy.loadRatio} value={result.loadRatio.toFixed(3)} />
               <ResultRow label={copy.effNow} value={(result.eta * 100).toFixed(2)} unit="%" tone="good" />
               <ResultRow label={copy.acOut} value={result.acOut.toFixed(1)} unit="kW" />
+              <ResultRow label={copy.acFromDc} value={result.acMaxFromDc.toFixed(1)} unit="kW" tone={result.dcSufficient ? 'default' : 'warn'} />
               <ResultRow label={copy.lossNow} value={result.lossNow.toFixed(1)} unit="kW" tone="warn" />
               <ResultRow label={copy.qRequired} value={result.qRequired.toFixed(1)} unit="kvar" />
               <ResultRow label={copy.qMax} value={result.qMax.toFixed(1)} unit="kvar" tone="good" />
               <ResultRow label={copy.pfAchievable} value={`${result.pfMinAchievable.toFixed(3)} ～ 1.000`} />
               <ResultRow label={copy.qMargin} value={result.qMargin.toFixed(1)} unit="kvar" tone={result.qFeasible ? 'good' : 'bad'} />
+              {!result.dcSufficient ? (
+                <ResultMessage tone="warn">{copy.dcShortMsg(operatingPowerKw.toFixed(1), result.acMaxFromDc.toFixed(1))}</ResultMessage>
+              ) : null}
               {result.qFeasible ? (
                 <ResultMessage tone="good">{copy.okMsg(result.qRequired.toFixed(1), result.qMargin.toFixed(1))}</ResultMessage>
               ) : (

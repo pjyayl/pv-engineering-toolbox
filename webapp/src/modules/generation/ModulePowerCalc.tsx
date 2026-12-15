@@ -5,6 +5,7 @@ import { cellDatabase } from './cellDatabase';
 import { useSharedValues } from '../../state/sharedValues';
 import { useLocale } from '../../i18n/LocaleContext';
 import { useCalcState } from '../../hooks/useCalcState';
+import { useLocalStorage } from '../../hooks/useLocalStorage';
 
 const CUSTOM_PRESETS_KEY = 'pv-toolbox:custom-cells';
 
@@ -60,23 +61,19 @@ interface SavedCustomPreset {
   cellCount: number;
 }
 
-function loadSavedPresets(): SavedCustomPreset[] {
-  try {
-    const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is SavedCustomPreset =>
+function isSavedPresetList(raw: unknown): raw is SavedCustomPreset[] {
+  return (
+    Array.isArray(raw) &&
+    raw.every(
+      (item) =>
         item &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.customCellW === 'number' &&
-        typeof item.customCellH === 'number'
-    );
-  } catch {
-    return [];
-  }
+        typeof item === 'object' &&
+        typeof (item as SavedCustomPreset).id === 'string' &&
+        typeof (item as SavedCustomPreset).name === 'string' &&
+        typeof (item as SavedCustomPreset).customCellW === 'number' &&
+        typeof (item as SavedCustomPreset).customCellH === 'number',
+    )
+  );
 }
 
 const FIRST_ROW = cellDatabase[0];
@@ -268,7 +265,9 @@ export default function ModulePowerCalc() {
   const { setValue } = useSharedValues();
   const { state, setField, setState, reset } = useCalcState('module-power', DEFAULTS);
 
-  const [savedPresets, setSavedPresets] = useState<SavedCustomPreset[]>(loadSavedPresets);
+  const [savedPresets, setSavedPresets] = useLocalStorage<SavedCustomPreset[]>(CUSTOM_PRESETS_KEY, [], {
+    validate: isSavedPresetList,
+  });
   const [presetNameInput, setPresetNameInput] = useState('');
 
   const sizes = useMemo(() => Array.from(new Set(cellDatabase.map((r) => r[0]))), []);
@@ -377,21 +376,10 @@ export default function ModulePowerCalc() {
     const next = [newPreset, ...savedPresets].slice(0, 12);
     setSavedPresets(next);
     setPresetNameInput('');
-    try {
-      localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage quota errors
-    }
   };
 
   const handleDeletePreset = (id: string) => {
-    const next = savedPresets.filter((p) => p.id !== id);
-    setSavedPresets(next);
-    try {
-      localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
+    setSavedPresets((prev) => prev.filter((p) => p.id !== id));
   };
 
   const handleLoadSavedPreset = (p: SavedCustomPreset) => {
@@ -580,7 +568,7 @@ export default function ModulePowerCalc() {
         kpis={kpis}
         inputs={
           <>
-            <div className="segmented-control mb-sm">
+            <div className="segmented-control mb-sm" data-label={locale === 'en' ? 'Calculation mode' : '计算模式'}>
               <button
                 type="button"
                 className={`segmented-btn ${calcMode === 'database' ? 'active' : ''}`}
@@ -721,7 +709,7 @@ export default function ModulePowerCalc() {
                   </button>
                 </div>
 
-                <div className="segmented-control mb-sm">
+                <div className="segmented-control mb-sm" data-label={locale === 'en' ? 'Power input mode' : '单片功率输入方式'}>
                   <button
                     type="button"
                     className={`segmented-btn ${powerInputMode === 'efficiency' ? 'active' : ''}`}

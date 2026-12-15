@@ -5,9 +5,10 @@ import { useCalculationBook, CalculationBookItem } from '../state/CalculationBoo
 import { formulaSpecs } from '../modules/formulaSpecs';
 import { useToast } from '../hooks/useToast';
 import FormulaModal from './FormulaModal';
+import { extractResultRowText } from './CalcPanel';
 import { ArrowLeftIcon, BookOpenIcon, FormulaIcon, PrintIcon, StarIcon } from './Icons';
 
-function snapshotActiveCalc(): {
+function snapshotActiveCalc(modeFallback: string): {
   inputs: CalculationBookItem[];
   results: CalculationBookItem[];
   summary?: string;
@@ -21,17 +22,19 @@ function snapshotActiveCalc(): {
     const activeBtn = seg.querySelector('.segmented-btn.active, .segmented-item.active');
     const val = activeBtn?.textContent?.trim() ?? '';
     if (!val) return;
-    let label = '';
-    let prev: Element | null = seg.previousElementSibling;
-    while (prev) {
-      if (prev.classList.contains('calc-group-label')) {
-        label = prev.textContent?.trim() ?? '';
-        break;
+    let label = seg.getAttribute('data-label')?.trim() ?? '';
+    if (!label) {
+      let prev: Element | null = seg.previousElementSibling;
+      while (prev) {
+        if (prev.classList.contains('calc-group-label')) {
+          label = prev.textContent?.trim() ?? '';
+          break;
+        }
+        if (prev.classList.contains('field') || prev.classList.contains('segmented-control')) break;
+        prev = prev.previousElementSibling;
       }
-      if (prev.classList.contains('field') || prev.classList.contains('segmented-control')) break;
-      prev = prev.previousElementSibling;
     }
-    inputs.push({ label: label || 'Mode', value: val });
+    inputs.push({ label: label || modeFallback, value: val });
   });
 
   root.querySelectorAll('.inputs-col .field').forEach((field) => {
@@ -51,7 +54,7 @@ function snapshotActiveCalc(): {
   const results: CalculationBookItem[] = [];
   root.querySelectorAll('.results-col .result-row').forEach((row) => {
     const label = row.querySelector('.result-label')?.textContent?.trim() ?? '';
-    const value = row.querySelector('.result-value-inner')?.textContent?.trim() ?? '';
+    const value = extractResultRowText(row);
     if (label || value) results.push({ label, value });
   });
 
@@ -110,7 +113,7 @@ export default function CalcToolbar({
   const hasSpec = Boolean(formulaSpecs[calc.id]);
 
   const handleAddToBook = () => {
-    const snap = snapshotActiveCalc();
+    const snap = snapshotActiveCalc(locale === 'en' ? 'Mode' : '模式');
     addEntry({
       calcId: calc.id,
       title: calc.title,

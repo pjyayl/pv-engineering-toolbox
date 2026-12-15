@@ -18,8 +18,16 @@ function sanitizeSharedValues(raw: unknown): SharedValues {
 
 export function SharedValuesProvider({ children }: { children: React.ReactNode }) {
   const { activeProjectId } = useProjects();
-  // 共享值必须随项目隔离：key 带项目 id，否则切换项目会拉取上一个项目的数值
+  // 共享值必须随项目隔离：key 带项目 id，并通过 key 强制切项目时同步重挂 inner hook，消除切换瞬间的单帧串值窗口
   const storageKey = `${STORAGE_KEY}:${activeProjectId}`;
+  return (
+    <SharedValuesInner key={storageKey} storageKey={storageKey}>
+      {children}
+    </SharedValuesInner>
+  );
+}
+
+function SharedValuesInner({ storageKey, children }: { storageKey: string; children: React.ReactNode }) {
   const [rawValues, setRawValues] = useLocalStorage<SharedValues>(storageKey, defaultSharedValues);
 
   const values = useMemo(() => sanitizeSharedValues(rawValues), [rawValues]);

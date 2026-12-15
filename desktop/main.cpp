@@ -86,7 +86,7 @@ void ApplyTitleBarTheme(HWND hwnd, bool dark) {
         ComPtr<ICoreWebView2Controller2> controller2;
         if (SUCCEEDED(g_controller.As(&controller2)) && controller2) {
             COREWEBVIEW2_COLOR bg = dark
-                ? COREWEBVIEW2_COLOR{255, 0, 0, 0}
+                ? COREWEBVIEW2_COLOR{255, 17, 17, 20}
                 : COREWEBVIEW2_COLOR{255, 245, 245, 247};
             controller2->put_DefaultBackgroundColor(bg);
         }
@@ -565,7 +565,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             HDC hdc = reinterpret_cast<HDC>(wParam);
             RECT rc = {};
             GetClientRect(hwnd, &rc);
-            HBRUSH brush = CreateSolidBrush(g_isDark ? RGB(0, 0, 0) : RGB(245, 245, 247));
+            HBRUSH brush = CreateSolidBrush(g_isDark ? RGB(17, 17, 20) : RGB(245, 245, 247));
             FillRect(hdc, &rc, brush);
             DeleteObject(brush);
             return 1;

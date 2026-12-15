@@ -13,6 +13,14 @@ const SPAN_COEFF: Record<string, { mB: number; mS: number; defl: number; rEdge: 
   '6': { mB: 0.105, mS: 0.078, defl: 0.00646, rEdge: 0.4, rMid: 1.1 },
 };
 
+const GRADE_SIGMA: Record<string, number> = {
+  Q235: 215,
+  Q355: 305,
+  Q390: 345,
+  '6063-T5': 85.5,
+  '6063-T6': 110,
+};
+
 const DEFAULTS = {
   spans: '3',
   spanM: 6,
@@ -20,6 +28,7 @@ const DEFAULTS = {
   iCm4: 500,
   wCm3: 60,
   eGpa: 206,
+  material: 'Q235',
   deflLimit: '200',
 };
 
@@ -39,11 +48,12 @@ const COPY = {
     iCm4: '截面惯性矩 Ix',
     wCm3: '截面模量 Wx',
     eGpa: '弹性模量 E',
+    material: '钢材/型材牌号',
     deflLimit: '允许挠跨比',
     mB: '支座负弯矩 M_B',
     mS: '跨中正弯矩 M_span',
     sigma: '最大弯曲应力 σ',
-    sigmaAllow: '钢材抗弯强度设计值',
+    sigmaAllow: '材料抗弯强度设计值',
     defl: '最大挠度 δ',
     deflRatio: '实际挠跨比',
     rEdge: '边支座反力',
@@ -51,6 +61,7 @@ const COPY = {
     verdict: '验算结论',
     pass: '满足',
     fail: '不满足',
+    invalidMsg: '请输入有效正数：跨度、荷载、截面惯性矩 Ix、截面模量 Wx 与弹性模量 E 均须大于 0。',
     okMsg: (s: string, d: string) => `最大应力 ${s} MPa、挠跨比 ${d}，均在允许范围内。`,
     stressMsg: (s: string, a: string) => `弯曲应力 ${s} MPa 超过设计值 ${a} MPa，应加大截面或减小跨度。`,
     deflMsg: (d: string, l: string) => `挠跨比 ${d} 超过允许值 ${l}，应加大截面惯性矩或减小檩条跨度。`,
@@ -75,11 +86,12 @@ const COPY = {
     iCm4: 'Moment of inertia Ix',
     wCm3: 'Section modulus Wx',
     eGpa: 'Elastic modulus E',
+    material: 'Material grade',
     deflLimit: 'Allowable span/deflection',
     mB: 'Support moment M_B',
     mS: 'Mid-span moment M_span',
     sigma: 'Max bending stress σ',
-    sigmaAllow: 'Steel design bending strength',
+    sigmaAllow: 'Material design bending strength',
     defl: 'Max deflection δ',
     deflRatio: 'Actual span/deflection',
     rEdge: 'Edge reaction',
@@ -87,6 +99,7 @@ const COPY = {
     verdict: 'Check result',
     pass: 'Pass',
     fail: 'Fail',
+    invalidMsg: 'Enter valid positive numbers: span, line load, inertia Ix, modulus Wx and elastic modulus E must all be > 0.',
     okMsg: (s: string, d: string) => `Max stress ${s} MPa, span/deflection ${d} — both within limits.`,
     stressMsg: (s: string, a: string) => `Bending stress ${s} MPa exceeds the design value ${a} MPa — enlarge the section or reduce the span.`,
     deflMsg: (d: string, l: string) => `Span/deflection ${d} exceeds the allowable ${l} — increase the moment of inertia or reduce the span.`,
@@ -98,61 +111,80 @@ const COPY = {
   },
 };
 
+export interface PurlinMultispanParams {
+  spans: string;
+  spanM: number;
+  qKnM: number;
+  iCm4: number;
+  wCm3: number;
+  eGpa: number;
+  material?: string;
+  deflLimit: string;
+}
+
+/** 多跨连续檩条三弯矩法验算（纯函数） */
+export function computePurlinMultispan(p: PurlinMultispanParams) {
+  const { spans, spanM, qKnM, iCm4, wCm3, eGpa, deflLimit } = p;
+  const material = p.material ?? 'Q235';
+  const valid =
+    Number.isFinite(spanM) &&
+    spanM > 0 &&
+    Number.isFinite(qKnM) &&
+    qKnM > 0 &&
+    Number.isFinite(iCm4) &&
+    iCm4 > 0 &&
+    Number.isFinite(wCm3) &&
+    wCm3 > 0 &&
+    Number.isFinite(eGpa) &&
+    eGpa > 0;
+  if (!valid) return { valid: false as const };
+
+  const c = SPAN_COEFF[spans] ?? SPAN_COEFF['3'];
+  const mB = c.mB * qKnM * spanM * spanM; // kN·m
+  const mS = c.mS * qKnM * spanM * spanM;
+  const mMax = Math.max(mB, mS);
+  const sigma = (mMax * 1000) / wCm3; // MPa (kN·m → N·mm /(cm³→mm³))
+  // δ = coeff × q(N/mm) × L(mm)^4 / (E(MPa) × I(mm⁴))
+  const defl = (c.defl * qKnM * Math.pow(spanM * 1000, 4)) / (eGpa * 1000 * iCm4 * 1e4);
+  const limitRatio = Number(deflLimit) || 200;
+  const deflAllow = (spanM * 1000) / limitRatio;
+  const deflRatio = defl > 0 ? (spanM * 1000) / defl : Infinity;
+  const rEdge = c.rEdge * qKnM * spanM;
+  const rMid = c.rMid * qKnM * spanM;
+
+  const sigmaAllow = GRADE_SIGMA[material] ?? 215;
+  const okStress = sigma <= sigmaAllow;
+  const okDefl = defl <= deflAllow;
+
+  return {
+    valid: true as const,
+    mB,
+    mS,
+    sigma,
+    sigmaAllow,
+    defl,
+    deflAllow,
+    deflRatio,
+    limitRatio,
+    rEdge,
+    rMid,
+    okStress,
+    okDefl,
+    ok: okStress && okDefl,
+  };
+}
+
 export default function PurlinMultispan() {
   const { locale } = useLocale();
   const copy = COPY[locale];
   const L = (zh: string, en: string) => (locale === 'zh' ? zh : en);
   const { state, setField, reset } = useCalcState('purlin-multispan', DEFAULTS);
-  const { spans, spanM, qKnM, iCm4, wCm3, eGpa, deflLimit } = state;
+  const { spans, spanM, qKnM, iCm4, wCm3, eGpa, material, deflLimit } = state;
 
-  const result = useMemo(() => {
-    const valid =
-      Number.isFinite(spanM) &&
-      spanM > 0 &&
-      Number.isFinite(qKnM) &&
-      qKnM > 0 &&
-      Number.isFinite(iCm4) &&
-      iCm4 > 0 &&
-      Number.isFinite(wCm3) &&
-      wCm3 > 0 &&
-      Number.isFinite(eGpa) &&
-      eGpa > 0;
-    if (!valid) return { valid: false as const };
-
-    const c = SPAN_COEFF[spans] ?? SPAN_COEFF['3'];
-    const mB = c.mB * qKnM * spanM * spanM; // kN·m
-    const mS = c.mS * qKnM * spanM * spanM;
-    const mMax = Math.max(mB, mS);
-    const sigma = (mMax * 1000) / wCm3; // MPa (kN·m → N·mm /(cm³→mm³))
-    // δ = coeff × q(N/mm) × L(mm)^4 / (E(MPa) × I(mm⁴))
-    const defl = (c.defl * qKnM * Math.pow(spanM * 1000, 4)) / (eGpa * 1000 * iCm4 * 1e4);
-    const limitRatio = Number(deflLimit) || 200;
-    const deflAllow = (spanM * 1000) / limitRatio;
-    const deflRatio = defl > 0 ? (spanM * 1000) / defl : Infinity;
-    const rEdge = c.rEdge * qKnM * spanM;
-    const rMid = c.rMid * qKnM * spanM;
-
-    const sigmaAllow = 215; // Q235 钢抗弯强度设计值 (MPa)，厚度 ≤16mm
-    const okStress = sigma <= sigmaAllow;
-    const okDefl = defl <= deflAllow;
-
-    return {
-      valid: true as const,
-      mB,
-      mS,
-      sigma,
-      sigmaAllow,
-      defl,
-      deflAllow,
-      deflRatio,
-      limitRatio,
-      rEdge,
-      rMid,
-      okStress,
-      okDefl,
-      ok: okStress && okDefl,
-    };
-  }, [spans, spanM, qKnM, iCm4, wCm3, eGpa, deflLimit]);
+  const result = useMemo(
+    () => computePurlinMultispan({ spans, spanM, qKnM, iCm4, wCm3, eGpa, material, deflLimit }),
+    [spans, spanM, qKnM, iCm4, wCm3, eGpa, material, deflLimit],
+  );
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -209,7 +241,24 @@ export default function PurlinMultispan() {
               <NumberField label={copy.wCm3} unit="cm³" value={wCm3} onChange={(v) => setField('wCm3', v)} step={1} min={1} />
             </div>
             <div className="calc-group-label">{copy.groupLimit}</div>
-            <NumberField label={copy.eGpa} unit="GPa" value={eGpa} onChange={(v) => setField('eGpa', v)} step={1} min={10} />
+            <div className="calc-row-2col">
+              <SelectField
+                label={copy.material}
+                value={material}
+                onChange={(v) => {
+                  setField('material', v);
+                  setField('eGpa', v.startsWith('6063') ? 70 : 206);
+                }}
+                options={[
+                  { value: 'Q235', label: 'Q235 (215 MPa, E=206)' },
+                  { value: 'Q355', label: 'Q355 (305 MPa, E=206)' },
+                  { value: 'Q390', label: 'Q390 (345 MPa, E=206)' },
+                  { value: '6063-T5', label: '6063-T5 (85.5 MPa, E=70)' },
+                  { value: '6063-T6', label: '6063-T6 (110 MPa, E=70)' },
+                ]}
+              />
+              <NumberField label={copy.eGpa} unit="GPa" value={eGpa} onChange={(v) => setField('eGpa', v)} step={1} min={10} />
+            </div>
             <SelectField
               label={copy.deflLimit}
               value={deflLimit}
@@ -226,7 +275,7 @@ export default function PurlinMultispan() {
           !result.valid ? (
             <>
               <ResultRow label={copy.sigma} value="—" unit="MPa" />
-              <ResultMessage tone="bad">{copy.qHelp}</ResultMessage>
+              <ResultMessage tone="bad">{copy.invalidMsg}</ResultMessage>
             </>
           ) : (
             <>

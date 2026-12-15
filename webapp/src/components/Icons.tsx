@@ -92,6 +92,14 @@ export const CategoryIcon: React.FC<{ categoryId: string; size?: number; classNa
           <path d="M12 9l-2 4h4l-2 4" />
         </svg>
       );
+    case 'economics':
+      return (
+        <svg {...baseProps(size, className)}>
+          <path d="M3 17l5-5 4 3 6-7" />
+          <path d="M15 8h3v3" />
+          <path d="M3 20h18" />
+        </svg>
+      );
     default:
       return (
         <svg {...baseProps(size, className)}>

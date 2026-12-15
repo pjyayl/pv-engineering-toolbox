@@ -239,6 +239,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         const nextActive = prev.activeId === id ? remaining[0].id : prev.activeId;
         return { activeId: nextActive, projects: remaining };
       });
+      // 同步清理已删除项目的孤儿存储：共享联动值 + 工程计算书条目
+      try {
+        window.localStorage.removeItem(`pv-toolbox:shared-values:${id}`);
+        window.dispatchEvent(new CustomEvent('pv:project-deleted', { detail: id }));
+      } catch {
+        // ignore storage cleanup errors
+      }
       return true;
     },
     [projects.length, setStore],
@@ -296,14 +303,35 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const exportProjectJson = useCallback(
     (id?: string) => {
       const target = (id ? projects.find((p) => p.id === id) : activeProject) ?? activeProject;
+      let sharedValues: Record<string, unknown> | undefined;
+      let calcBookEntries: unknown[] | undefined;
+      try {
+        const rawShared = window.localStorage.getItem(`pv-toolbox:shared-values:${target.id}`);
+        if (rawShared) {
+          const parsedShared = JSON.parse(rawShared);
+          if (isPlainObject(parsedShared)) sharedValues = parsedShared;
+        }
+        const rawBook = window.localStorage.getItem('pv-toolbox:calculation-book:v1');
+        if (rawBook) {
+          const parsedBook = JSON.parse(rawBook);
+          if (Array.isArray(parsedBook)) {
+            const mine = parsedBook.filter((e) => isPlainObject(e) && e.projectId === target.id);
+            if (mine.length > 0) calcBookEntries = mine;
+          }
+        }
+      } catch {
+        // ignore localStorage read errors on export
+      }
       return JSON.stringify(
         {
           schema: 'pv-engineering-toolbox-project',
-          version: 1,
+          version: 2,
           exportedAt: new Date().toISOString(),
           project: {
             name: target.name,
             calcStates: target.calcStates,
+            ...(sharedValues ? { sharedValues } : {}),
+            ...(calcBookEntries ? { calcBookEntries } : {}),
           },
         },
         null,
@@ -318,9 +346,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       try {
         const parsed = JSON.parse(raw) as {
           schema?: string;
-          project?: { name?: string; calcStates?: Record<string, Record<string, unknown>> };
+          project?: {
+            name?: string;
+            calcStates?: Record<string, Record<string, unknown>>;
+            sharedValues?: Record<string, unknown>;
+            calcBookEntries?: unknown[];
+          };
           name?: string;
           calcStates?: Record<string, Record<string, unknown>>;
+          sharedValues?: Record<string, unknown>;
+          calcBookEntries?: unknown[];
         };
         const payload = parsed?.project ?? parsed;
         if (
@@ -351,6 +386,28 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           updatedAt: Date.now(),
           calcStates: validatedStates,
         };
+        if (isPlainObject(payload.sharedValues)) {
+          const cleanShared: Record<string, number | null> = {};
+          for (const [k, v] of Object.entries(payload.sharedValues)) {
+            cleanShared[k] = typeof v === 'number' && Number.isFinite(v) ? v : null;
+          }
+          try {
+            window.localStorage.setItem(`pv-toolbox:shared-values:${imported.id}`, JSON.stringify(cleanShared));
+          } catch {
+            // ignore quota failure on sidecar import
+          }
+        }
+        if (Array.isArray(payload.calcBookEntries) && payload.calcBookEntries.length > 0) {
+          try {
+            window.dispatchEvent(
+              new CustomEvent('pv:project-book-imported', {
+                detail: { projectId: imported.id, entries: payload.calcBookEntries },
+              }),
+            );
+          } catch {
+            // ignore event dispatch failure
+          }
+        }
         setStore((prev) => ({
           activeId: imported.id,
           projects: [...(prev.projects?.length ? prev.projects : [createDefaultProject()]), imported],

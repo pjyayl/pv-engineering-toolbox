@@ -55,7 +55,7 @@ const COPY = {
     singleVol: '单基混凝土方量',
     totalVol: '总混凝土方量（含损耗）',
     singleWeight: '单基重量',
-    totalWeight: '总重量',
+    totalWeight: '总重量（含损耗）',
     ofWhichBase: '其中：底板方量',
     ofWhichStep: '其中：台阶方量',
     okMsg: (v: string) => `共需混凝土约 ${v} m³（含损耗），已按密度折算总重量，可直接用于采购估算。`,
@@ -90,7 +90,7 @@ const COPY = {
     singleVol: 'Volume per footing',
     totalVol: 'Total concrete (incl. waste)',
     singleWeight: 'Weight per footing',
-    totalWeight: 'Total weight',
+    totalWeight: 'Total weight (incl. waste)',
     ofWhichBase: 'of which: base slab',
     ofWhichStep: 'of which: step block',
     okMsg: (v: string) => `Concrete required: about ${v} m³ including waste; total weight has been converted from density for procurement.`,
@@ -161,7 +161,7 @@ export function computeFoundationVolume(p: FoundationVolumeParams) {
   const wasteFactor = 1 + wastePct / 100;
   const totalVol = singleVol * n * wasteFactor;
   const singleWeight = singleVol * density;
-  const totalWeight = singleVol * n * density;
+  const totalWeight = totalVol * density;
 
   return { singleVol, totalVol, singleWeight, totalWeight, baseVol, stepVol, n };
 }

@@ -5,18 +5,13 @@ import { useLocale } from '../../i18n/LocaleContext';
 import { useCalcState } from '../../hooks/useCalcState';
 import { useSharedValues } from '../../state/sharedValues';
 import {
-  solarDeclination,
-  solarPosition,
-  erbsKd,
-  extraterrestrialHorizontal,
+  synthesizeSolarHours,
   transposeHourly,
   iamAshrae,
   cellTemperatureFaiman,
-  DEG,
+  cellTemperatureNOCT,
 } from '../array/solarEngine';
-import { computeModuleOperating } from './ModuleOperatingModel';
 
-const REPRESENTATIVE_DAYS = [15, 46, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349];
 const LOAD_SHAPES = [
   { id: 'flat', zh: '恒定负荷（24h 平）', en: 'Flat load (24h)' },
   { id: 'daytime', zh: '白天负荷（6–21 时）', en: 'Daytime load (06–21h)' },
@@ -37,6 +32,7 @@ const DEFAULTS = {
   tambAmp: 13,
   windSpeed: 2,
   noct: 45,
+  cellModel: 'faiman' as string,
   bifacial: 'off' as string,
   bifacialShare: 0.1,
   inverterPeakEff: 98.5,
@@ -53,8 +49,8 @@ const COPY = {
   zh: {
     title: '逐时发电量模拟（8760 年合成）',
     description:
-      '用 12 个代表日的逐时太阳位置、Erbs 分解与 HDKR 转置合成整年 8760 步进：POA → 组件温度与 γ 损耗 → 逆变器负载率效率曲线 → 削峰/出口限发 → 交流侧汇总，给出年发电量、PR、逐月分布与自发自用率。替代"PR 经验值 × 峰值小时"的粗估口径。',
-    note: '年 GHI/DNI 为输入总量，逐时形状由晴空指数与季节权重合成并归一到该总量；代表日权重 365.25/12 天。气温用年均值 + 正弦季节幅值合成，风速取恒定值。逆变器效率用负载率二次曲线（峰值效率点附近最优，低载与削峰段均计入）。自发自用率由逐时 min(Ppv, Pload) 积分得到，不再手填比例。',
+      '用 12 个代表日的逐时太阳位置、年 DNI 直散分配与 HDKR 转置合成整年 8760 步进：POA → 组件温度与 γ 损耗 → 逆变器负载率效率曲线 → 交流削峰/出口限发 → 交流侧汇总，给出年发电量、PR、逐月分布与自发自用率。替代"PR 经验值 × 峰值小时"的粗估口径。',
+    note: '年 GHI/DNI 为输入总量，逐时辐射与 POA 转置共用直射占比分配（使年 DNI 真实调控直散比），代表日权重 365.25/12 天。全年 8760h 用电负荷按 24 小时形状积分归一并受负荷峰值上限约束。气温按年均值 + 正弦季节幅值合成，支持 Faiman / NOCT 温度模型切换。',
     geoGroup: '地理与安装',
     radGroup: '辐射输入（年总量）',
     sysGroup: '系统与逆变器',
@@ -69,7 +65,10 @@ const COPY = {
     dcKwp: '直流装机',
     acKw: '逆变器交流额定',
     gammaPct: '功率温度系数 γ',
-    noct: 'NOCT 标称温度（仅参考）',
+    cellModel: '电池温度模型',
+    cellFaiman: 'Faiman 稳态热平衡（风速响应）',
+    cellNoct: 'NOCT 标称线性（使用下方 NOCT）',
+    noct: 'NOCT 标称温度',
     tambAnnual: '年均气温',
     tambAmp: '气温季节幅值',
     windSpeed: '平均风速',
@@ -107,8 +106,8 @@ const COPY = {
   en: {
     title: 'Hourly Yield Simulation (8760 Synthesis)',
     description:
-      'Synthesizes a full year at hourly steps from 12 representative days — solar position, Erbs decomposition, HDKR transposition, cell temperature with γ loss, a load-dependent inverter efficiency curve, clipping/export limits — to annual energy, PR, monthly profile and self-consumption rate. Replaces the "PR × peak hours" rule of thumb.',
-    note: 'Annual GHI/DNI are the input totals; the hourly shape is synthesized with a clearness-index seasonal shape normalized to those totals (representative-day weight 365.25/12). Temperature uses annual mean + sinusoidal seasonal amplitude; wind is constant. Inverter efficiency follows a loading-ratio curve. Self-consumption is integrated hourly as Σmin(Ppv, Pload), not hand-entered.',
+      'Synthesizes a full year at hourly steps from 12 representative days — solar position, DNI-calibrated beam/diffuse split, HDKR transposition, cell temperature with γ loss, a load-dependent inverter efficiency curve, AC clipping/export limits — to annual energy, PR, monthly profile and self-consumption rate. Replaces the "PR × peak hours" rule of thumb.',
+    note: 'Annual GHI/DNI share the POA engine beam/diffuse calibration so DNI genuinely shifts beam fraction; representative-day weight is 365.25/12. Load profile is normalized over full 24h × 365.25 days and capped by peak demand. Supports both Faiman and NOCT cell temperature models.',
     geoGroup: 'Location & mounting',
     radGroup: 'Irradiation inputs (annual totals)',
     sysGroup: 'System & inverter',
@@ -123,7 +122,10 @@ const COPY = {
     dcKwp: 'DC capacity',
     acKw: 'Inverter AC rating',
     gammaPct: 'Power temp. coefficient γ',
-    noct: 'NOCT rating (reference only)',
+    cellModel: 'Cell temperature model',
+    cellFaiman: 'Faiman (wind-sensitive steady balance)',
+    cellNoct: 'NOCT linear (uses NOCT below)',
+    noct: 'NOCT rating',
     tambAnnual: 'Annual mean ambient temp.',
     tambAmp: 'Seasonal temp. amplitude',
     windSpeed: 'Mean wind speed',
@@ -174,6 +176,7 @@ export interface HourlySimParams {
   tambAmp: number;
   windSpeed: number;
   noct: number;
+  cellModel?: string;
   bifacial: boolean;
   bifacialShare: number;
   inverterPeakEff: number;
@@ -211,6 +214,7 @@ export function computeHourlySimulation(p: HourlySimParams) {
     inverterPeakEff, inverterMinEff, exportLimitKw, soilingLoss, availabilityLoss,
     loadShape, loadAnnualKwh, loadPeakKw,
   } = p;
+  const cellModel = p.cellModel ?? 'faiman';
 
   const valid =
     Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
@@ -236,32 +240,17 @@ export function computeHourlySimulation(p: HourlySimParams) {
     Number.isFinite(loadPeakKw) && loadPeakKw >= 0;
   if (!valid) return null;
 
-  const targetKtLevel = Math.min(0.85, Math.max(0.25, 1 - annualDni / Math.max(annualGhi * 1.6, 1)));
+  const synthesized = synthesizeSolarHours(lat, annualGhi, annualDni);
+  if (!synthesized) return null;
+  const { hours: samples, dayWeight } = synthesized;
 
-  type Sample = { day: number; month: number; hour: number; ghiShape: number };
-  const samples: Sample[] = [];
-  let shapeTotal = 0;
-  REPRESENTATIVE_DAYS.forEach((day, mi) => {
-    const decl = solarDeclination(day);
-    for (let h = 0; h < 24; h += 1) {
-      const hourFloat = h + 0.5;
-      const { altitudeDeg, cosZenith } = solarPosition(lat, decl, hourFloat);
-      if (altitudeDeg <= 0 || cosZenith <= 0) continue;
-      const gext = 1361 * (1 + 0.033 * Math.cos(((day - 1) * 360 * Math.PI) / 180 / 365)) * cosZenith;
-      const kt = targetKtLevel * Math.min(1, Math.pow(Math.sin(altitudeDeg * DEG), 0.7));
-      const ghiShape = gext * kt;
-      samples.push({ day, month: mi, hour: hourFloat, ghiShape });
-      shapeTotal += ghiShape;
-    }
-  });
-  if (shapeTotal <= 0) return null;
-
-  const dayWeight = 365.25 / 12;
-  const scale = (annualGhi * 1000) / (shapeTotal * dayWeight);
-  // 负荷归一：形状因子均值 × 峰值 × 8760 ≈ 年用电量，反解形状基数使逐时积分等于目标年用电量
-  const shapeSum = samples.reduce((s, x) => s + loadShapeFactor(loadShape, x.hour), 0) * dayWeight;
-  const loadBaseKw = loadAnnualKwh > 0 && shapeSum > 0 ? loadAnnualKwh / shapeSum : 0;
-  void loadPeakKw;
+  // 全天 24 小时形状积分归一（而非仅白昼小时）：年用电量按 12 个代表日 × 24h × 权重摊分
+  let shapeSum24hPerDay = 0;
+  for (let h = 0; h < 24; h += 1) {
+    shapeSum24hPerDay += loadShapeFactor(loadShape, h + 0.5);
+  }
+  const shapeSum8760 = shapeSum24hPerDay * 12 * dayWeight;
+  const loadBaseKw = loadAnnualKwh > 0 && shapeSum8760 > 0 ? loadAnnualKwh / shapeSum8760 : 0;
 
   let poaYear = 0;
   let dcEnergy = 0;
@@ -284,34 +273,26 @@ export function computeHourlySimulation(p: HourlySimParams) {
   };
 
   for (const s of samples) {
-    const ghi = s.ghiShape * scale;
-    const decl = solarDeclination(s.day);
-    const gext = extraterrestrialHorizontal(s.day, lat, decl, s.hour);
-    const kt = gext > 1 ? ghi / gext : 1;
-    const kd = erbsKd(kt);
-    const dhi = ghi * kd;
-    const { cosZenith, altitudeDeg } = solarPosition(lat, decl, s.hour);
-    const dni = cosZenith > 1e-6 ? (ghi - dhi) / cosZenith : 0;
     const tr = transposeHourly({
-      ghi, dni, dhi, latDeg: lat, declinationDeg: decl, hourFloat: s.hour,
+      ghi: s.ghi, dni: s.dni, dhi: s.dhi, latDeg: lat, declinationDeg: s.decl, hourFloat: s.hour,
       tiltDeg: tilt, azimuthDevDeg: azimuthDev, albedo,
     });
     const iam = iamAshrae(tr.cosTheta, 0.05);
     const poaEff = tr.poaFront * iam + (bifacial ? tr.poaRearIsotropic * bifacialShare * iam : 0);
 
-    // 季节气温：年均 + 幅值正弦（7 月最热；南半球相位自动随纬度符号）
+    // 季节气温：年均 + 幅值正弦（北半球 7 月最热；南半球相位自动反转）
     const seasonal = tambAnnual + tambAmp * Math.sin((2 * Math.PI * (s.day - 105)) / 365) * (lat >= 0 ? 1 : -1);
-    const tcell = cellTemperatureFaiman(poaEff, seasonal, windSpeed, 25, 6.84);
-    void altitudeDeg;
-    void noct;
+    const tcell = cellModel === 'noct'
+      ? cellTemperatureNOCT(poaEff, seasonal, noct)
+      : cellTemperatureFaiman(poaEff, seasonal, windSpeed, 25, 6.84);
 
     const tempFactor = 1 + (gammaPct / 100) * (tcell - 25);
     const pDcKw = dcKwp * (poaEff / 1000) * tempFactor * (1 - soilingLoss / 100) * (1 - availabilityLoss / 100);
-    const pDcClipped = Math.min(pDcKw, acKw * 1.15); // 逆变器直流侧允许短时过载上限近似 115% 交流额定
-    const loadRatio = acKw > 0 ? pDcClipped / acKw : 0;
+    const loadRatio = acKw > 0 ? Math.min(1, pDcKw / acKw) : 0;
     const eta = etaAt(loadRatio);
-    let pAcKw = pDcClipped * eta;
-    const clipKw = Math.max(0, pDcKw - pDcClipped) * eta;
+    const pAcRawKw = pDcKw * eta;
+    let pAcKw = Math.min(pAcRawKw, acKw);
+    const clipKw = Math.max(0, pAcRawKw - acKw);
     clipLossKwh += clipKw * dayWeight;
 
     let expLossKw = 0;
@@ -323,13 +304,14 @@ export function computeHourlySimulation(p: HourlySimParams) {
 
     const w = dayWeight;
     poaYear += poaEff * w / 1000;
-    ghiYear += ghi * w / 1000;
+    ghiYear += s.ghi * w / 1000;
     dcEnergy += pDcKw * w;
     acEnergy += pAcKw * w;
     monthlyAc[s.month] += (pAcKw * w) / 1000;
     monthlyPoa[s.month] += (poaEff * w) / 1000;
 
-    const pLoadKw = loadAnnualKwh > 0 ? loadShapeFactor(loadShape, s.hour) * loadBaseKw : 0;
+    const rawLoadKw = loadAnnualKwh > 0 ? loadShapeFactor(loadShape, s.hour) * loadBaseKw : 0;
+    const pLoadKw = loadPeakKw > 0 ? Math.min(loadPeakKw, rawLoadKw) : rawLoadKw;
     const selfKw = Math.min(pAcKw, pLoadKw);
     selfUseKwh += selfKw * w;
     exportKwh += (pAcKw - selfKw) * w;
@@ -366,7 +348,7 @@ export default function HourlySimulation() {
   const { state, setField, reset } = useCalcState('hourly-simulation', DEFAULTS);
   const {
     lat, tilt, azimuthDev, annualGhi, annualDni, albedo, dcKwp, acKw, gammaPct,
-    tambAnnual, tambAmp, windSpeed, noct, bifacial, bifacialShare,
+    tambAnnual, tambAmp, windSpeed, noct, cellModel, bifacial, bifacialShare,
     inverterPeakEff, inverterMinEff, exportLimitKw, soilingLoss, availabilityLoss,
     loadShape, loadAnnualKwh, loadPeakKw,
   } = state;
@@ -377,11 +359,11 @@ export default function HourlySimulation() {
     () =>
       computeHourlySimulation({
         lat, tilt, azimuthDev, annualGhi, annualDni, albedo, dcKwp, acKw, gammaPct,
-        tambAnnual, tambAmp, windSpeed, noct, bifacial: bifacialBool, bifacialShare,
+        tambAnnual, tambAmp, windSpeed, noct, cellModel, bifacial: bifacialBool, bifacialShare,
         inverterPeakEff, inverterMinEff, exportLimitKw, soilingLoss, availabilityLoss,
         loadShape, loadAnnualKwh, loadPeakKw,
       }),
-    [lat, tilt, azimuthDev, annualGhi, annualDni, albedo, dcKwp, acKw, gammaPct, tambAnnual, tambAmp, windSpeed, noct, bifacialBool, bifacialShare, inverterPeakEff, inverterMinEff, exportLimitKw, soilingLoss, availabilityLoss, loadShape, loadAnnualKwh, loadPeakKw],
+    [lat, tilt, azimuthDev, annualGhi, annualDni, albedo, dcKwp, acKw, gammaPct, tambAnnual, tambAmp, windSpeed, noct, cellModel, bifacialBool, bifacialShare, inverterPeakEff, inverterMinEff, exportLimitKw, soilingLoss, availabilityLoss, loadShape, loadAnnualKwh, loadPeakKw],
   );
 
   const kpis: CalcKpiItem[] = result
@@ -448,8 +430,19 @@ export default function HourlySimulation() {
             </div>
             <div className="calc-row-2col">
               <NumberField label={copy.exportLimit} unit="kW" value={exportLimitKw} onChange={(v) => setField('exportLimitKw', v)} step={10} min={0} />
-              <NumberField label={copy.noct} unit="°C" value={noct} onChange={(v) => setField('noct', v)} step={1} min={20} max={70} help={locale === 'en' ? 'Currently only used for reference; the simulation uses Faiman' : '当前仅作参考，模拟内用 Faiman 温度模型'} />
+              <SelectField
+                label={copy.cellModel}
+                value={cellModel}
+                onChange={(v) => setField('cellModel', v)}
+                options={[
+                  { value: 'faiman', label: copy.cellFaiman },
+                  { value: 'noct', label: copy.cellNoct },
+                ]}
+              />
             </div>
+            {cellModel === 'noct' ? (
+              <NumberField label={copy.noct} unit="°C" value={noct} onChange={(v) => setField('noct', v)} step={1} min={20} max={70} />
+            ) : null}
             <div className="calc-row-2col">
               <NumberField label={copy.soilingLoss} unit="%" value={soilingLoss} onChange={(v) => setField('soilingLoss', v)} step={0.5} min={0} max={30} />
               <NumberField label={copy.availabilityLoss} unit="%" value={availabilityLoss} onChange={(v) => setField('availabilityLoss', v)} step={0.5} min={0} max={30} />
@@ -509,6 +502,3 @@ export default function HourlySimulation() {
     </CalcPage>
   );
 }
-
-// 保留引用避免 tree-shaking 误删温度模型入口（模拟内部直接调用 Faiman，NOCT 字段仅作界面参考）
-void computeModuleOperating;

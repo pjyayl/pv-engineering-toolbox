@@ -11,6 +11,18 @@ export interface CalcKpiItem {
   tone?: 'default' | 'good' | 'warn' | 'bad';
 }
 
+export function extractResultRowText(row: Element): string {
+  const inner = row.querySelector('.result-value-inner');
+  if (!inner) return '';
+  const unitEl = inner.querySelector('.result-unit');
+  if (!unitEl) return inner.textContent?.trim() ?? '';
+  const clone = inner.cloneNode(true) as Element;
+  clone.querySelectorAll('.result-unit').forEach((u) => u.remove());
+  const val = clone.textContent?.trim() ?? '';
+  const unit = unitEl.textContent?.trim() ?? '';
+  return unit ? `${val} ${unit}` : val;
+}
+
 function legacyCopyText(text: string): boolean {
   try {
     const ta = document.createElement('textarea');
@@ -68,7 +80,7 @@ export const CalcGrid: React.FC<{
 
     el.querySelectorAll('.result-row').forEach((row) => {
       const label = row.querySelector('.result-label')?.textContent?.trim() ?? '';
-      const val = row.querySelector('.result-value-inner')?.textContent?.trim() ?? '';
+      const val = extractResultRowText(row);
       if (label || val) lines.push(`${label}: ${val}`);
     });
 

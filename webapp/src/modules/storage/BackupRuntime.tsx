@@ -10,8 +10,8 @@ const DEFAULTS = {
   loadKw: 400,
   dodPct: 90,
   dischargeEff: 94,
-  reservePct: 10,
-  targetHours: 2,
+  reservePct: 5,
+  targetHours: 1.5,
 };
 
 const COPY = {
@@ -19,7 +19,7 @@ const COPY = {
     title: '储能后备供电时长',
     description:
       '正算给定容量能撑多久、反算目标时长需要多大容量，并在末端保留 SOC 安全裕度。用于重要负荷 UPS 级后备与微电网黑启动备用容量校核。',
-    note: '可用能量 = 额定容量 ×（起始 SOC 100% − DoD 下限 − 保留裕度）；后备时长 = 可用能量 × 放电效率 / 负载功率。负载为恒定值口径，实际负荷曲线需逐时积分。',
+    note: '可用比例 = 最大放电深度 DoD − 额外保留裕度（即满充 100% 起，在 DoD 基础上额外留出黑启动/防过放缓冲）；后备时长 = 可用能量 × 放电效率 / 负载功率。负载为恒定值口径，实际负荷曲线需逐时积分。',
     mode: '计算方向',
     modeForward: '正算：容量 → 时长',
     modeInverse: '反算：目标时长 → 容量',
@@ -27,9 +27,9 @@ const COPY = {
     groupLoad: '负载与目标',
     capacity: '额定容量',
     loadKw: '后备负载功率',
-    dod: '放电深度下限（DoD 上限）',
+    dod: '最大放电深度（DoD）',
     dischargeEff: '放电效率',
-    reserve: '末端保留裕度 SOC',
+    reserve: '额外保留裕度 SOC',
     targetHours: '目标后备时长',
     usable: '可用能量',
     runtime: '后备时长',
@@ -37,7 +37,7 @@ const COPY = {
     requiredUsable: '所需可用能量',
     okMsg: (h: string) => `后备时长约 ${h} 小时（含末端保留裕度），满足重要负荷的连续供电要求。`,
     shortMsg: (h: string, t: string) => `后备时长仅 ${h} 小时，不足目标 ${t} 小时，请增大容量或减小后备负载。`,
-    invalidMsg: '请输入有效值：容量/负载 > 0、DoD 0～100%、效率 0～100%、保留裕度 0～50%、目标时长 > 0。',
+    invalidMsg: '请输入有效值：容量 ≥ 0、负载 > 0、DoD 0～100%、效率 0～100%、保留裕度 0～50%、目标时长 > 0，且保留裕度 < DoD。',
     kpiRuntime: '后备时长',
     kpiUsable: '可用能量',
     kpiCapacity: '所需容量',
@@ -46,7 +46,7 @@ const COPY = {
     title: 'Storage Backup Runtime',
     description:
       'Forward: runtime from capacity; inverse: capacity from target runtime — with an end-of-discharge SOC reserve. For UPS-grade backup of critical loads and microgrid black-start reserve checks.',
-    note: 'Usable energy = rated × (100% − DoD floor − reserve); runtime = usable × discharge efficiency / load. Constant-load basis — integrate hourly profiles for real load curves.',
+    note: 'Usable fraction = DoD − extra reserve margin (extra black-start / over-discharge buffer beyond DoD floor); runtime = usable energy × discharge efficiency / load. Constant-load basis — integrate hourly profiles for real load curves.',
     mode: 'Direction',
     modeForward: 'Forward: capacity → runtime',
     modeInverse: 'Inverse: target runtime → capacity',
@@ -54,9 +54,9 @@ const COPY = {
     groupLoad: 'Load & target',
     capacity: 'Rated capacity',
     loadKw: 'Backup load power',
-    dod: 'Discharge depth limit (DoD max)',
+    dod: 'Max depth of discharge (DoD)',
     dischargeEff: 'Discharge efficiency',
-    reserve: 'End reserve SOC',
+    reserve: 'Extra end-of-discharge reserve SOC',
     targetHours: 'Target backup duration',
     usable: 'Usable energy',
     runtime: 'Backup runtime',
@@ -64,7 +64,7 @@ const COPY = {
     requiredUsable: 'Required usable energy',
     okMsg: (h: string) => `Backup runtime ≈${h} h (incl. end reserve) — critical loads stay supplied.`,
     shortMsg: (h: string, t: string) => `Runtime is only ${h} h vs the ${t} h target — increase capacity or shed backup load.`,
-    invalidMsg: 'Enter valid values: capacity/load > 0, DoD 0–100%, efficiency 0–100%, reserve 0–50%, target > 0.',
+    invalidMsg: 'Enter valid values: capacity ≥ 0, load > 0, DoD 0–100%, efficiency 0–100%, reserve 0–50% (< DoD), target > 0.',
     kpiRuntime: 'Runtime',
     kpiUsable: 'Usable Energy',
     kpiCapacity: 'Required Capacity',
@@ -91,11 +91,11 @@ export function computeBackupRuntime(p: BackupRuntimeParams) {
     Number.isFinite(dischargeEff) && dischargeEff > 0 && dischargeEff <= 100 &&
     Number.isFinite(reservePct) && reservePct >= 0 && reservePct <= 50 &&
     Number.isFinite(targetHours) && targetHours > 0 &&
-    dodPct + reservePct < 100;
+    dodPct > reservePct;
   if (!valid) return null;
 
   const etaD = dischargeEff / 100;
-  const usableFrac = 1 - (dodPct + reservePct) / 100;
+  const usableFrac = (dodPct - reservePct) / 100;
   const usable = capacityKwh * usableFrac;
   const runtime = loadKw > 0 ? (usable * etaD) / loadKw : 0;
   const requiredUsable = (targetHours * loadKw) / etaD;

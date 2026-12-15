@@ -41,7 +41,9 @@ const COPY = {
     clampLengthMm: '压块接触长度',
     clampWidthMm: '压块接触宽度',
     glassThickness: '玻璃厚度',
+    glassHint: '单玻典型 3.2 mm，双玻常见 2.0 + 2.0 mm（取等效或单面主承载厚度）',
     totalForce: '单块组件总荷载',
+    selfWeightShare: '组件自重 / 总荷载占比',
     pointForce: '单点夹持反力',
     railLine: '每根导轨线荷载',
     clampStress: '压块处承压应力',
@@ -84,7 +86,9 @@ const COPY = {
     clampLengthMm: 'Clamp contact length',
     clampWidthMm: 'Clamp contact width',
     glassThickness: 'Glass thickness',
+    glassHint: 'Single-glass typically 3.2 mm; dual-glass typically 2.0 + 2.0 mm',
     totalForce: 'Total load per module',
+    selfWeightShare: 'Module weight share of total load',
     pointForce: 'Reaction per clamp',
     railLine: 'Line load per rail',
     clampStress: 'Bearing stress at clamp',
@@ -109,6 +113,98 @@ const COPY = {
 const CLAMP_ALLOW_MPA = 90; // 6063-T5 铝合金承压许用（保守）
 const GLASS_ALLOW_MPA = 120; // 钢化玻璃许用弯曲应力
 
+export interface ClampReactionParams {
+  lengthMm: number;
+  widthMm: number;
+  moduleKg: number;
+  designLoadPa: number;
+  clampCount: number;
+  railCount: number;
+  clampLengthMm: number;
+  clampWidthMm: number;
+  glassThickness: number;
+  layout: 'portrait' | 'landscape';
+}
+
+/** 压块夹持反力与荷载分配（纯函数） */
+export function computeClampReaction(p: ClampReactionParams) {
+  const {
+    lengthMm,
+    widthMm,
+    moduleKg,
+    designLoadPa,
+    clampCount,
+    railCount,
+    clampLengthMm,
+    clampWidthMm,
+    glassThickness,
+    layout,
+  } = p;
+
+  // 压块尺寸必须校验：为 0/负数时接触面积为 0，承压会静默算出 0 并误判通过
+  const valid =
+    Number.isFinite(lengthMm) &&
+    lengthMm > 0 &&
+    Number.isFinite(widthMm) &&
+    widthMm > 0 &&
+    Number.isFinite(moduleKg) &&
+    moduleKg >= 0 &&
+    Number.isFinite(designLoadPa) &&
+    designLoadPa > 0 &&
+    Number.isInteger(clampCount) &&
+    clampCount >= 2 &&
+    Number.isFinite(railCount) &&
+    railCount >= 1 &&
+    Number.isFinite(clampLengthMm) &&
+    clampLengthMm > 0 &&
+    Number.isFinite(clampWidthMm) &&
+    clampWidthMm > 0 &&
+    Number.isFinite(glassThickness) &&
+    glassThickness > 0;
+  if (!valid) return { valid: false as const };
+
+  // 安装方向决定夹持间距与导轨分摊宽度的边长口径：
+  // 竖装（1P）夹具沿长边布置，导轨平行长边；横装（1L）则交换长/短边
+  const clampDirMm = layout === 'landscape' ? widthMm : lengthMm;
+  const shareDirMm = layout === 'landscape' ? lengthMm : widthMm;
+
+  const areaM2 = (lengthMm * widthMm) / 1e6;
+  const totalForceN = designLoadPa * areaM2;
+  const selfWeightSharePct = totalForceN > 0 ? ((moduleKg * 9.80665) / totalForceN) * 100 : 0;
+  const pointForceKn = totalForceN / clampCount / 1000;
+  // 每根导轨承担的线荷载：面荷载 × 分摊宽度（按导轨数均分分摊方向边长）
+  const shareWidthM = shareDirMm / 1000 / Math.max(1, railCount);
+  const railLineKnM = (designLoadPa * shareWidthM) / 1000;
+  // 板跨：沿夹持方向的夹点间距 vs 垂直方向边长，取小
+  const clampSpacingMm = clampDirMm / Math.max(1, clampCount / 2);
+  const spanMm = Math.min(clampSpacingMm, shareDirMm);
+  const spanM = spanMm / 1000;
+  const glassStress = (0.5 * designLoadPa * spanM * spanM) / Math.pow(glassThickness / 1000, 2) / 1e6;
+  // 压块承压：单点反力 / 接触面积（已保证接触面积 > 0）
+  const contactM2 = (clampLengthMm * clampWidthMm) / 1e6;
+  const clampStress = (pointForceKn * 1000) / contactM2 / 1e6;
+
+  const okClamp = clampStress <= CLAMP_ALLOW_MPA;
+  const okGlass = glassStress <= GLASS_ALLOW_MPA;
+  const okPoint = pointForceKn <= 6;
+
+  return {
+    valid: true as const,
+    areaM2,
+    totalForceKn: totalForceN / 1000,
+    selfWeightSharePct,
+    pointForceKn,
+    railLineKnM,
+    spanM,
+    glassStress,
+    clampStress,
+    okClamp,
+    okGlass,
+    okPoint,
+    ok: okClamp && okGlass && okPoint,
+  };
+}
+
 export default function ClampReaction() {
   const { locale } = useLocale();
   const copy = COPY[locale];
@@ -126,66 +222,22 @@ export default function ClampReaction() {
     layout,
   } = state;
 
-  const result = useMemo(() => {
-    // 压块尺寸必须校验：为 0/负数时接触面积为 0，承压会静默算出 0 并误判通过
-    const valid =
-      Number.isFinite(lengthMm) &&
-      lengthMm > 0 &&
-      Number.isFinite(widthMm) &&
-      widthMm > 0 &&
-      Number.isFinite(designLoadPa) &&
-      designLoadPa > 0 &&
-      Number.isInteger(clampCount) &&
-      clampCount >= 2 &&
-      Number.isFinite(railCount) &&
-      railCount >= 1 &&
-      Number.isFinite(clampLengthMm) &&
-      clampLengthMm > 0 &&
-      Number.isFinite(clampWidthMm) &&
-      clampWidthMm > 0 &&
-      Number.isFinite(glassThickness) &&
-      glassThickness > 0;
-    if (!valid) return { valid: false as const };
-
-    // 安装方向决定夹持间距与导轨分摊宽度的边长口径：
-    // 竖装（1P）夹具沿长边布置，导轨平行长边；横装（1L）则交换长/短边
-    const clampDirMm = layout === 'landscape' ? widthMm : lengthMm;
-    const shareDirMm = layout === 'landscape' ? lengthMm : widthMm;
-
-    const areaM2 = (lengthMm * widthMm) / 1e6;
-    const totalForceN = designLoadPa * areaM2;
-    const pointForceKn = totalForceN / clampCount / 1000;
-    // 每根导轨承担的线荷载：面荷载 × 分摊宽度（按导轨数均分分摊方向边长）
-    const shareWidthM = shareDirMm / 1000 / Math.max(1, railCount);
-    const railLineKnM = (designLoadPa * shareWidthM) / 1000;
-    // 板跨：沿夹持方向的夹点间距 vs 垂直方向边长，取小
-    const clampSpacingMm = clampDirMm / Math.max(1, clampCount / 2);
-    const spanMm = Math.min(clampSpacingMm, shareDirMm);
-    const spanM = spanMm / 1000;
-    const glassStress = (0.5 * designLoadPa * spanM * spanM) / Math.pow(glassThickness / 1000, 2) / 1e6;
-    // 压块承压：单点反力 / 接触面积（已保证接触面积 > 0）
-    const contactM2 = (clampLengthMm * clampWidthMm) / 1e6;
-    const clampStress = (pointForceKn * 1000) / contactM2 / 1e6;
-
-    const okClamp = clampStress <= CLAMP_ALLOW_MPA;
-    const okGlass = glassStress <= GLASS_ALLOW_MPA;
-    const okPoint = pointForceKn <= 6;
-
-    return {
-      valid: true as const,
-      areaM2,
-      totalForceKn: totalForceN / 1000,
-      pointForceKn,
-      railLineKnM,
-      spanM,
-      glassStress,
-      clampStress,
-      okClamp,
-      okGlass,
-      okPoint,
-      ok: okClamp && okGlass && okPoint,
-    };
-  }, [lengthMm, widthMm, designLoadPa, clampCount, railCount, clampLengthMm, clampWidthMm, glassThickness, layout]);
+  const result = useMemo(
+    () =>
+      computeClampReaction({
+        lengthMm,
+        widthMm,
+        moduleKg,
+        designLoadPa,
+        clampCount,
+        railCount,
+        clampLengthMm,
+        clampWidthMm,
+        glassThickness,
+        layout,
+      }),
+    [lengthMm, widthMm, moduleKg, designLoadPa, clampCount, railCount, clampLengthMm, clampWidthMm, glassThickness, layout],
+  );
 
   const kpis: CalcKpiItem[] | undefined = result.valid
     ? [
@@ -232,7 +284,7 @@ export default function ClampReaction() {
                 onChange={(v) => setField('glassThickness', v)}
                 step={0.1}
                 min={1}
-                rangeHint={{ min: 2, max: 5, message: copy.note }}
+                rangeHint={{ min: 2, max: 5, message: copy.glassHint }}
               />
             </div>
             <div className="calc-group-label">{copy.groupClamp}</div>
@@ -304,6 +356,7 @@ export default function ClampReaction() {
           ) : (
             <>
               <ResultRow label={copy.totalForce} value={result.totalForceKn.toFixed(2)} unit="kN" />
+              <ResultRow label={copy.selfWeightShare} value={result.selfWeightSharePct.toFixed(1)} unit="%" />
               <ResultRow label={copy.pointForce} value={result.pointForceKn.toFixed(2)} unit="kN" />
               <ResultRow label={copy.railLine} value={result.railLineKnM.toFixed(2)} unit="kN/m" tone="good" />
               <ResultRow label={copy.spanUsed} value={(result.spanM * 1000).toFixed(0)} unit="mm" />

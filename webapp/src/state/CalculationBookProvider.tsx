@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { useProjects } from './ProjectProvider';
 
@@ -136,6 +136,36 @@ export function CalculationBookProvider({ children }: { children: React.ReactNod
   const clearProjectEntries = useCallback(() => {
     setAllEntries((prev) => prev.filter((e) => e.projectId !== activeProjectId));
   }, [activeProjectId, setAllEntries]);
+
+  useEffect(() => {
+    const onDeleted = (ev: Event) => {
+      const deletedId = (ev as CustomEvent<string>).detail;
+      if (typeof deletedId === 'string') {
+        setAllEntries((prev) => prev.filter((e) => e.projectId !== deletedId));
+      }
+    };
+    const onImported = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ projectId?: string; entries?: unknown[] }>).detail;
+      if (!detail || typeof detail.projectId !== 'string' || !Array.isArray(detail.entries)) return;
+      const valid = detail.entries
+        .filter(isValidBookEntry)
+        .slice(-MAX_ENTRIES_PER_PROJECT)
+        .map((e, idx) => ({
+          ...e,
+          id: `cb_${Date.now().toString(36)}_${idx}`,
+          projectId: detail.projectId as string,
+        }));
+      if (valid.length > 0) {
+        setAllEntries((prev) => [...prev, ...valid]);
+      }
+    };
+    window.addEventListener('pv:project-deleted', onDeleted);
+    window.addEventListener('pv:project-book-imported', onImported);
+    return () => {
+      window.removeEventListener('pv:project-deleted', onDeleted);
+      window.removeEventListener('pv:project-book-imported', onImported);
+    };
+  }, [setAllEntries]);
 
   const api = useMemo<CalculationBookApi>(
     () => ({

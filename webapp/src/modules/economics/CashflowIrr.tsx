@@ -73,7 +73,8 @@ const COPY = {
     annualDeg: '年衰减率',
     lifetimeYears: '运营期',
     discountRate: '折现率',
-    capex: '项目总投资',
+    capex: '项目总投资（CAPEX）',
+    equityCapex: '自有资金出资额',
     year1Revenue: '首年售电收入',
     omCost: '年运维成本',
     payback: '静态回收期',
@@ -137,7 +138,8 @@ const COPY = {
     annualDeg: 'Annual degradation',
     lifetimeYears: 'Operating life',
     discountRate: 'Discount rate',
-    capex: 'Total investment',
+    capex: 'Total CAPEX',
+    equityCapex: 'Equity investment',
     year1Revenue: 'Year-1 revenue',
     omCost: 'Annual O&M cost',
     payback: 'Simple payback',
@@ -280,6 +282,7 @@ export function computeCashflow(p: CashflowParams) {
     if (!valid) return { valid: false as const };
 
     const capex = capacityKwp * unitCostPerW * 1000; // 元
+    const equityOut = capex * (1 - debtRatio / 100); // 资本金初期自有出资（融资部分通过还本付息体现）
     const om = capacityKwp * omPerKwpYear;
     const r = discountRate / 100;
     const ratio = Math.min(1, Math.max(0, selfUseRatio / 100));
@@ -289,10 +292,10 @@ export function computeCashflow(p: CashflowParams) {
     let cum = 0;
     let cumDisc = 0;
     let energyPv = 0;
-    let costPv = capex;
-    let payback: number | null = null;
-    let paybackDyn: number | null = null;
-    const flows: number[] = [-capex];
+    let costPv = capex; // LCOE 按全投资（无杠杆平准度电成本）口径，避免与还本付息重复计算
+    let payback: number | null = equityOut <= 0 ? 0 : null;
+    let paybackDyn: number | null = equityOut <= 0 ? 0 : null;
+    const flows: number[] = [-equityOut];
 
     // 融资等额本息年偿付（债务比例 × CAPEX，期限内；中性时为 0）
     const debtPrincipal = capex * (debtRatio / 100);
@@ -306,7 +309,8 @@ export function computeCashflow(p: CashflowParams) {
     const replaceCost = inverterReplaceYear > 0 ? capacityKwp * inverterReplaceCostPerW * 1000 : 0;
 
     const buildFlows = (capexMult: number, tariffMult: number): number[] => {
-      const fl: number[] = [-capex * capexMult];
+      const equityMult = equityOut * capexMult;
+      const fl: number[] = [-equityMult];
       for (let y = 1; y <= lifetimeYears; y += 1) {
         const degFactor = (1 - firstYearDeg / 100) * Math.pow(1 - annualDeg / 100, y - 1);
         const energy = capacityKwp * yieldPerKwp * degFactor;
@@ -314,7 +318,7 @@ export function computeCashflow(p: CashflowParams) {
         const omY = om * Math.pow(1 + omInflation / 100, y - 1);
         const greenRev = (energy / 1000) * (greenCertRatio / 100) * greenCertPrice;
         const carbonRev = (energy / 1000) * emissionFactor * carbonPrice;
-        const debtY = y <= loanTenorYears ? annualDebtService : 0;
+        const debtY = y <= loanTenorYears ? annualDebtService * capexMult : 0;
         const replaceY = y === Math.round(inverterReplaceYear) ? replaceCost : 0;
         const preTax = energy * tariffY + greenRev + carbonRev - omY - debtY - replaceY;
         const taxY = incomeTaxRate > 0 ? Math.max(0, preTax) * (incomeTaxRate / 100) : 0;
@@ -339,10 +343,10 @@ export function computeCashflow(p: CashflowParams) {
       cum += net;
       cumDisc += net * df;
       energyPv += energy * df;
-      costPv += (omY + replaceY) * df + (taxY + debtY) * (incomeTaxRate > 0 || debtRatio > 0 ? 1 : 0) * df;
-      if (payback === null && cum >= capex) payback = y - 1 + (capex - (cum - net)) / net;
-      if (paybackDyn === null && cumDisc >= capex) paybackDyn = y - 1 + (capex - (cumDisc - net * df)) / (net * df);
-      years.push({ year: y, energy, cash: net, cum: cum - capex, cumDisc: cumDisc - capex });
+      costPv += (omY + replaceY) * df;
+      if (payback === null && cum >= equityOut && net > 0) payback = y - 1 + (equityOut - (cum - net)) / net;
+      if (paybackDyn === null && cumDisc >= equityOut && net > 0) paybackDyn = y - 1 + (equityOut - (cumDisc - net * df)) / (net * df);
+      years.push({ year: y, energy, cash: net, cum: cum - equityOut, cumDisc: cumDisc - equityOut });
       flows.push(net);
     }
 
@@ -354,16 +358,17 @@ export function computeCashflow(p: CashflowParams) {
       : null;
 
     const npv = flows.reduce((acc, cf, i) => acc + cf / Math.pow(1 + r, i), 0);
-    const irr = solveIrr(flows);
+    const irr = equityOut > 0 ? solveIrr(flows) : null;
     const lcoe = energyPv > 0 ? costPv / energyPv : 0;
-    const totalNet = cum - capex;
+    const totalNet = cum - equityOut;
     // 评价等级必须与折现率挂钩：IRR 高于折现率才算良好，否则与界面"IRR 高于基准折现率"的结论自相矛盾
     const level: 'good' | 'normal' | 'bad' =
-      irr === null ? 'bad' : irr >= r + 0.02 ? 'good' : irr >= r ? 'normal' : 'bad';
+      irr === null ? (npv > 0 && equityOut === 0 ? 'good' : 'bad') : irr >= r + 0.02 ? 'good' : irr >= r ? 'normal' : 'bad';
 
     return {
       valid: true as const,
       capex,
+      equityOut,
       om,
       blended,
       year1Energy: capacityKwp * yieldPerKwp * (1 - firstYearDeg / 100),
@@ -628,6 +633,9 @@ export default function CashflowIrr() {
           ) : (
             <>
               <ResultRow label={copy.capex} value={Math.round(result.capex).toLocaleString()} unit={u.yuan} />
+              {debtRatio > 0 ? (
+                <ResultRow label={copy.equityCapex} value={Math.round(result.equityOut).toLocaleString()} unit={u.yuan} />
+              ) : null}
               <ResultRow label={copy.year1Revenue} value={Math.round(result.year1Revenue).toLocaleString()} unit={u.yuan} />
               <ResultRow label={copy.omCost} value={Math.round(result.om).toLocaleString()} unit={u.yuanYear} />
               <ResultRow

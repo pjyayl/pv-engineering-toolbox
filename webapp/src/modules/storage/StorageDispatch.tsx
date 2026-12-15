@@ -24,7 +24,7 @@ const COPY = {
     title: '储能逐时调度与套利模拟',
     description:
       '按 24 小时分时电价窗口逐时模拟充放电调度（谷充、峰放、SOC 约束、功率与效率），给出日/年套利收益、等效循环与实际放电深度。比"每日整循环 × 价差"的粗算更贴合真实 EMS 策略。',
-    note: '调度规则为规则型（谷段充满、峰段放空、平段不动），未做现货价格预测与需量耦合；效率按充/放各计一次。峰谷窗口用"起-止,起-止"小时区间字符串描述（0–24）。',
+    note: '采用周期稳态 24h 闭环调度作为日/年套利基准（消去首日初始 SOC 带来的虚假虚高）：谷段充满，峰段放空；若峰平电价差覆盖往返效率（峰价×η充×η放 > 平价），在下一谷段前存在待供峰段时自动平段补电（两充两放）。',
     groupBatt: '电池与变流器',
     groupPrice: '分时电价窗口',
     capacity: '额定容量',
@@ -39,9 +39,10 @@ const COPY = {
     valleyHours: '谷段时窗（如 0-7,23-24）',
     initialSoc: '初始 SOC',
     operatingDays: '年运行天数',
-    dailyEnergy: '单日放电量',
+    dailyEnergy: '单日放电量（稳态）',
     dailyCycles: '等效循环/日',
-    dailyProfit: '单日套利净收益',
+    dailyProfit: '单日套利净收益（稳态）',
+    day1Profit: '首日净收益（按初始 SOC）',
     annualProfit: '年套利净收益',
     socMin: '最低 SOC（触底小时数）',
     verdict: '调度可行性',
@@ -56,7 +57,7 @@ const COPY = {
     title: 'Storage Hourly Dispatch & Arbitrage',
     description:
       'Hour-by-hour dispatch simulation against time-of-use windows (valley charge, peak discharge, SOC and power limits, efficiencies) — daily/annual arbitrage, equivalent cycles and realized DoD. Closer to a real EMS than "one full cycle × spread".',
-    note: 'Rule-based dispatch (fill at valley, empty at peak, idle at flat) without spot-price forecasting or demand coupling; charge/discharge each take one efficiency step. Windows use "from-to,from-to" hour ranges (0–24).',
+    note: 'Uses converged 24h periodic steady-state dispatch for daily/annual arbitrage (removing initial-SOC distortion): charges during valleys, discharges during peaks, and tops up during flat hours before upcoming peaks whenever peak·ηc·ηd > flat tariff.',
     groupBatt: 'Battery & PCS',
     groupPrice: 'Time-of-use windows',
     capacity: 'Rated capacity',
@@ -71,9 +72,10 @@ const COPY = {
     valleyHours: 'Valley window (e.g. 0-7,23-24)',
     initialSoc: 'Initial SOC',
     operatingDays: 'Operating days per year',
-    dailyEnergy: 'Daily discharged energy',
+    dailyEnergy: 'Daily discharged (steady-state)',
     dailyCycles: 'Equivalent cycles/day',
-    dailyProfit: 'Daily net arbitrage',
+    dailyProfit: 'Daily net arbitrage (steady-state)',
+    day1Profit: 'Day-1 net arbitrage (at initial SOC)',
     annualProfit: 'Annual net arbitrage',
     socMin: 'Minimum SOC hours at floor',
     verdict: 'Dispatch feasibility',
@@ -113,10 +115,13 @@ function parseWindows(s: string): Array<[number, number]> {
   return out;
 }
 function inWindow(hour: number, wins: Array<[number, number]>): boolean {
-  return wins.some(([a, b]) => (b > a ? hour >= a && hour < b : hour >= a || hour < b));
+  return wins.some(([a, b]) => {
+    if (a === b) return false;
+    return b > a ? hour >= a && hour < b : hour >= a || hour < b;
+  });
 }
 
-/** 逐时调度套利（纯函数）：代表日 24 步进 × 年运行天数 */
+/** 逐时调度套利（纯函数）：周期稳态 24h 代表日 × 年运行天数（同时返回首日从 initialSoc 出发的对比） */
 export function computeStorageDispatch(p: StorageDispatchParams) {
   const {
     capacityKwh, powerKw, dodPct, chargeEff, dischargeEff,
@@ -143,48 +148,91 @@ export function computeStorageDispatch(p: StorageDispatchParams) {
   const usableMin = capacityKwh * (1 - dodPct / 100);
   const etaC = chargeEff / 100;
   const etaD = dischargeEff / 100;
-  let soc = (initialSoc / 100) * capacityKwh;
-  let discharged = 0;
-  let charged = 0;
-  let profit = 0;
-  let floorHours = 0;
-  let ceilHours = 0;
+  const flatChargeBeneficial = peakTariff * etaC * etaD > flatTariff;
 
-  for (let h = 0; h < 24; h += 1) {
-    const hourMid = h + 0.5;
-    const isPeak = inWindow(hourMid, peakWins);
-    const isValley = !isPeak && inWindow(hourMid, valleyWins);
-    if (isValley) {
-      const room = (usableMax - soc) / etaC;
-      const buy = Math.min(powerKw, room);
-      soc += buy * etaC;
-      charged += buy;
-      profit -= buy * valleyTariff;
-      if (soc >= usableMax - 1e-9) ceilHours += 1;
-    } else if (isPeak) {
-      const avail = Math.max(0, soc - usableMin);
-      const sellStored = Math.min(avail, powerKw / etaD);
-      const sell = sellStored * etaD;
-      soc -= sellStored;
-      discharged += sell;
-      profit += sell * peakTariff;
-      if (soc <= usableMin + 1e-9) floorHours += 1;
+  const hourKind = Array.from({ length: 24 }, (_, h) => {
+    const mid = h + 0.5;
+    if (inWindow(mid, peakWins)) return 'peak' as const;
+    if (inWindow(mid, valleyWins)) return 'valley' as const;
+    return 'flat' as const;
+  });
+
+  // 每个平段小时前瞻：统计到达下一谷段之前待服务的峰段小时数（两充两放经济性判断）
+  const peaksBeforeNextValley = Array.from({ length: 24 }, (_, h) => {
+    if (hourKind[h] !== 'flat' || !flatChargeBeneficial) return 0;
+    let peaks = 0;
+    for (let step = 1; step < 24; step += 1) {
+      const k = hourKind[(h + step) % 24];
+      if (k === 'valley') break;
+      if (k === 'peak') peaks += 1;
     }
-    void flatTariff;
+    return peaks;
+  });
+
+  const runDay = (startSoc: number) => {
+    let soc = Math.min(usableMax, Math.max(usableMin, startSoc));
+    let discharged = 0;
+    let charged = 0;
+    let profit = 0;
+    let floorHours = 0;
+    let ceilHours = 0;
+
+    for (let h = 0; h < 24; h += 1) {
+      const kind = hourKind[h];
+      if (kind === 'valley') {
+        const room = (usableMax - soc) / etaC;
+        const buy = Math.min(powerKw, room);
+        soc += buy * etaC;
+        charged += buy;
+        profit -= buy * valleyTariff;
+        if (soc >= usableMax - 1e-9) ceilHours += 1;
+      } else if (kind === 'peak') {
+        const avail = Math.max(0, soc - usableMin);
+        const sellStored = Math.min(avail, powerKw / etaD);
+        const sell = sellStored * etaD;
+        soc -= sellStored;
+        discharged += sell;
+        profit += sell * peakTariff;
+        if (soc <= usableMin + 1e-9) floorHours += 1;
+      } else if (peaksBeforeNextValley[h] > 0) {
+        const neededStored = peaksBeforeNextValley[h] * (powerKw / etaD);
+        const targetSoc = Math.min(usableMax, usableMin + neededStored);
+        if (soc < targetSoc) {
+          const room = (targetSoc - soc) / etaC;
+          const buy = Math.min(powerKw, room);
+          soc += buy * etaC;
+          charged += buy;
+          profit -= buy * flatTariff;
+        }
+      }
+    }
+
+    return { soc, discharged, charged, profit, floorHours, ceilHours };
+  };
+
+  // 首日从用户 initialSoc 出发，随后收敛至周期稳态（startSoc == endSoc，防初始 SOC 套利幻觉）
+  const day1 = runDay((initialSoc / 100) * capacityKwh);
+  let steady = day1;
+  let prevStart = (initialSoc / 100) * capacityKwh;
+  for (let iter = 0; iter < 5; iter += 1) {
+    if (Math.abs(steady.soc - prevStart) < 1e-6) break;
+    prevStart = steady.soc;
+    steady = runDay(prevStart);
   }
 
-  const eqCycles = capacityKwh > 0 ? discharged / capacityKwh : 0;
+  const eqCycles = capacityKwh > 0 ? steady.discharged / capacityKwh : 0;
   return {
-    dailyCharged: charged,
-    dailyDischarged: discharged,
-    dailyProfit: profit,
-    annualProfit: profit * operatingDays,
+    dailyCharged: steady.charged,
+    dailyDischarged: steady.discharged,
+    dailyProfit: steady.profit,
+    day1Profit: day1.profit,
+    annualProfit: steady.profit * operatingDays,
     eqCycles,
     annualCycles: eqCycles * operatingDays,
-    finalSoc: soc,
-    floorHours,
-    ceilHours,
-    feasible: profit > 0,
+    finalSoc: day1.soc,
+    floorHours: steady.floorHours,
+    ceilHours: steady.ceilHours,
+    feasible: steady.profit > 0,
   };
 }
 
@@ -239,12 +287,12 @@ export default function StorageDispatch() {
               <NumberField label={copy.flatTariff} unit={locale === 'en' ? 'CNY/kWh' : '元/kWh'} value={flatTariff} onChange={(v) => setField('flatTariff', v)} step={0.05} min={0} />
             </div>
             <div className="field">
-              <label className="field-label"><span>{copy.peakHours}</span></label>
-              <input type="text" className="field-input" value={peakHours} onChange={(e) => setField('peakHours', e.target.value)} />
+              <label className="field-label" htmlFor="sd-peak-hours"><span>{copy.peakHours}</span></label>
+              <input id="sd-peak-hours" type="text" className="field-input" value={peakHours} onChange={(e) => setField('peakHours', e.target.value)} />
             </div>
             <div className="field">
-              <label className="field-label"><span>{copy.valleyHours}</span></label>
-              <input type="text" className="field-input" value={valleyHours} onChange={(e) => setField('valleyHours', e.target.value)} />
+              <label className="field-label" htmlFor="sd-valley-hours"><span>{copy.valleyHours}</span></label>
+              <input id="sd-valley-hours" type="text" className="field-input" value={valleyHours} onChange={(e) => setField('valleyHours', e.target.value)} />
             </div>
             <NumberField label={copy.operatingDays} value={operatingDays} onChange={(v) => setField('operatingDays', Math.round(v))} step={1} min={1} max={365} />
           </>
@@ -254,6 +302,7 @@ export default function StorageDispatch() {
             <>
               <ResultRow label={copy.dailyEnergy} value={result.dailyDischarged.toFixed(0)} unit="kWh" tone="good" />
               <ResultRow label={copy.dailyProfit} value={Math.round(result.dailyProfit).toLocaleString()} unit={locale === 'en' ? 'CNY/day' : '元/日'} tone={result.feasible ? 'good' : 'bad'} />
+              <ResultRow label={copy.day1Profit} value={Math.round(result.day1Profit).toLocaleString()} unit={locale === 'en' ? 'CNY' : '元'} />
               <ResultRow label={copy.annualProfit} value={Math.round(result.annualProfit).toLocaleString()} unit={locale === 'en' ? 'CNY/yr' : '元/年'} tone={result.feasible ? 'good' : 'bad'} />
               <ResultRow label={copy.dailyCycles} value={result.eqCycles.toFixed(2)} />
               <ResultRow label={copy.socMin} value={String(result.floorHours)} unit={locale === 'en' ? 'h/day' : 'h/日'} tone={result.floorHours > 0 ? 'warn' : 'default'} />

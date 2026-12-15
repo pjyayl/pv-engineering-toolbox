@@ -334,10 +334,11 @@ export default function SteelWeightEstimate() {
                   <div className="bom-row">
                     <div className="conduit-wire-col">
                       <div className="field">
-                        <label className="field-label">
+                        <label className="field-label" htmlFor={`steel-role-${idx}`}>
                           <span>{copy.memberTitle(idx + 1)} · {copy.roleLabel}</span>
                         </label>
                         <input
+                          id={`steel-role-${idx}`}
                           type="text"
                           className="field-input"
                           value={formatRole(m.role)}

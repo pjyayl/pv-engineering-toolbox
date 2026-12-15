@@ -194,6 +194,168 @@ const COPY = {
 const pickGoverning = (vals: number[]) =>
   vals.reduce((best, val) => (Math.abs(val) > Math.abs(best) ? val : best), vals[0]);
 
+export interface ColorSteelPurlinParams {
+  w0: number;
+  muZ: number;
+  betaZ: number;
+  muS1: number;
+  s0: number;
+  muR: number;
+  gk: number;
+  angle: number;
+  spanType: 'simple' | 'continuous';
+  sectionKey: string;
+  customMode: 'iw' | 'box';
+  customI: number;
+  customW: number;
+  boxB: number;
+  boxH: number;
+  boxT: number;
+  E: number;
+  fa: number;
+  d1: number;
+  d2: number;
+  span: number;
+  boltTension: number;
+  frictionMu: number;
+  gammaGStr: string;
+  gammaQStr: string;
+  structType: 'envelope' | 'main';
+  betaGz: number;
+}
+
+/** 彩钢板屋面光伏檩条验算（纯函数） */
+export function computeColorSteelPurlin(p: ColorSteelPurlinParams) {
+  const {
+    w0, muZ, betaZ, muS1, s0, muR, gk, angle, spanType,
+    sectionKey, customMode, customI, customW, boxB, boxH, boxT,
+    E, fa, d1, d2, span, boltTension, frictionMu, gammaGStr, gammaQStr, structType, betaGz,
+  } = p;
+
+  let section: { I: number; W: number };
+  if (sectionKey !== 'custom') {
+    section = SECTIONS[sectionKey] ?? SECTIONS['40×40'];
+  } else if (customMode === 'iw') {
+    section = { I: customI, W: customW };
+  } else if (
+    Number.isFinite(boxB) && Number.isFinite(boxH) && Number.isFinite(boxT) &&
+    boxT > 0 && boxB > 2 * boxT && boxH > 2 * boxT
+  ) {
+    const iMm4 = (boxB * Math.pow(boxH, 3) - (boxB - 2 * boxT) * Math.pow(boxH - 2 * boxT, 3)) / 12;
+    section = { I: iMm4 / 1e4, W: iMm4 / (boxH / 2) / 1e3 };
+  } else {
+    section = { I: NaN, W: NaN };
+  }
+
+  const isValid =
+    Number.isFinite(w0) && w0 >= 0 &&
+    Number.isFinite(muZ) && muZ > 0 &&
+    Number.isFinite(betaZ) && betaZ > 0 &&
+    (structType === 'main' || (Number.isFinite(betaGz) && betaGz > 0)) &&
+    Number.isFinite(parseFloat(gammaGStr)) && parseFloat(gammaGStr) > 0 &&
+    Number.isFinite(parseFloat(gammaQStr)) && parseFloat(gammaQStr) > 0 &&
+    Number.isFinite(muS1) &&
+    Number.isFinite(s0) && s0 >= 0 &&
+    Number.isFinite(muR) && muR >= 0 &&
+    Number.isFinite(gk) && gk >= 0 &&
+    Number.isFinite(angle) && angle >= 0 && angle <= 90 &&
+    Number.isFinite(section.I) && section.I > 0 &&
+    Number.isFinite(section.W) && section.W > 0 &&
+    Number.isFinite(E) && E > 0 &&
+    Number.isFinite(fa) && fa > 0 &&
+    Number.isFinite(d1) && d1 > 0 &&
+    Number.isFinite(d2) && d2 > 0 &&
+    Number.isFinite(span) && span > 0 &&
+    Number.isFinite(boltTension) && boltTension > 0 &&
+    Number.isFinite(frictionMu) && frictionMu >= 0;
+
+  if (!isValid) return null;
+
+  // 檩条属围护构件：阵风系数 βgz（GB 50009 8.1.1-2）；主体结构工况用 βz
+  const betaEff = structType === 'envelope' ? betaGz : betaZ;
+  const wk = betaEff * muZ * muS1 * w0;
+  const sk = muR * s0;
+  const aR = toRad(angle);
+  const cosA = Math.cos(aR);
+  const sinA = Math.sin(aR);
+
+  const gammaG = parseFloat(gammaGStr);
+  const gammaQ = parseFloat(gammaQStr);
+
+  const c1 = gammaG * cosA * gk + gammaQ * wk + gammaQ * 0.7 * cosA * sk;
+  const c2 = gammaG * cosA * gk + gammaQ * cosA * sk + gammaQ * 0.6 * wk;
+  const c3 = gammaG * cosA * gk + gammaQ * wk;
+  const c3b = 1.35 * cosA * gk;
+  const sBasic = pickGoverning([c1, c2, c3, c3b]);
+
+  const c4 = gk * cosA + wk + 0.7 * sk * cosA;
+  const c5 = gk * cosA + sk * cosA + 0.6 * wk;
+  const c6 = gk + wk;
+  const sStd = pickGoverning([c4, c5, c6]);
+
+  const kMoment = spanType === 'continuous' ? 0.8 : 1.0;
+  const kDefl = spanType === 'continuous' ? 0.65 : 1.0;
+
+  const L = span / 1000;
+  const D1m = d1 / 1000;
+  const D2m = d2 / 1000;
+
+  const qBasic = sBasic * D2m; // 均布荷载基本组合线荷载 kN/m (= N/mm)
+  const mMax = kMoment * ((qBasic * L * L) / 8); // kN·m
+  const sigmaMax = (mMax * 1e6) / (section.W * 1000);
+  const bendUtil = (Math.abs(sigmaMax) / fa) * 100;
+  const bendOk = Math.abs(sigmaMax) <= fa;
+
+  const qStd = sStd * D2m; // 均布荷载标准组合线荷载 kN/m (= N/mm)
+  const fMax = kDefl * ((5 * Math.abs(qStd) * Math.pow(span, 4)) / (384 * E * (section.I * 1e4))); // mm
+  const deflLimit = span / 400;
+  const deflUtil = (Math.abs(fMax) / deflLimit) * 100;
+  const deflSpanDenom = Math.abs(fMax) > 1e-6 ? Math.round(span / Math.abs(fMax)) : null;
+  const deflOk = Math.abs(fMax) <= deflLimit;
+
+  const maxSpanBendMm =
+    Math.abs(qBasic) > 1e-9
+      ? Math.sqrt((8 * section.W * fa) / (kMoment * Math.abs(qBasic) * 1000)) * 1000
+      : Infinity;
+  const maxSpanDeflMm =
+    Math.abs(qStd) > 1e-9
+      ? Math.cbrt((384 * E * (section.I * 1e4)) / (5 * 400 * kDefl * Math.abs(qStd)))
+      : Infinity;
+  const maxAllowSpanMm = Math.min(maxSpanBendMm, maxSpanDeflMm);
+
+  const rv = (qBasic * L) / 2;
+  // 风荷载垂直屋面作用，沿坡面顺坡滑移分力仅来自恒载与雪载（重力竖直向下投影）
+  const rh = Math.max(0, ((gammaG * sinA * gk + gammaQ * sinA * sk) * D1m * D2m) / 2);
+  const fkh = frictionMu * boltTension;
+  const slipUtil = fkh > 1e-9 ? (rh / fkh) * 100 : rh === 0 ? 0 : Infinity;
+  const slipOk = rh <= fkh;
+
+  const allOk = bendOk && deflOk && slipOk;
+
+  return {
+    wk,
+    sk,
+    sBasic,
+    sStd,
+    mMax,
+    sigmaMax,
+    bendUtil,
+    bendOk,
+    fMax,
+    deflLimit,
+    deflUtil,
+    deflSpanDenom,
+    deflOk,
+    maxAllowSpanMm,
+    rv,
+    rh,
+    fkh,
+    slipUtil,
+    slipOk,
+    allOk,
+  };
+}
+
 export default function ColorSteelPurlin() {
   const { locale } = useLocale();
   const copy = COPY[locale];
@@ -247,133 +409,15 @@ export default function ColorSteelPurlin() {
     return { I, W };
   }, [sectionKey, customMode, customI, customW, boxB, boxH, boxT]);
 
-  const isValid =
-    Number.isFinite(w0) &&
-    w0 >= 0 &&
-    Number.isFinite(muZ) &&
-    muZ > 0 &&
-    Number.isFinite(betaZ) &&
-    betaZ > 0 &&
-    (structType === 'main' || (Number.isFinite(betaGz) && betaGz > 0)) &&
-    Number.isFinite(parseFloat(gammaGStr)) &&
-    parseFloat(gammaGStr) > 0 &&
-    Number.isFinite(parseFloat(gammaQStr)) &&
-    parseFloat(gammaQStr) > 0 &&
-    Number.isFinite(muS1) &&
-    Number.isFinite(s0) &&
-    s0 >= 0 &&
-    Number.isFinite(muR) &&
-    muR >= 0 &&
-    Number.isFinite(gk) &&
-    gk >= 0 &&
-    Number.isFinite(angle) &&
-    angle >= 0 &&
-    angle <= 90 &&
-    Number.isFinite(section.I) &&
-    section.I > 0 &&
-    Number.isFinite(section.W) &&
-    section.W > 0 &&
-    Number.isFinite(E) &&
-    E > 0 &&
-    Number.isFinite(fa) &&
-    fa > 0 &&
-    Number.isFinite(d1) &&
-    d1 > 0 &&
-    Number.isFinite(d2) &&
-    d2 > 0 &&
-    Number.isFinite(span) &&
-    span > 0 &&
-    Number.isFinite(boltTension) &&
-    boltTension > 0 &&
-    Number.isFinite(frictionMu) &&
-    frictionMu >= 0;
-
-  const result = useMemo(() => {
-    if (!isValid) return null;
-    // 檩条属围护构件：阵风系数 βgz（GB 50009 8.1.1-2）；主体结构工况用 βz
-    const betaEff = structType === 'envelope' ? betaGz : betaZ;
-    const wk = betaEff * muZ * muS1 * w0;
-    const sk = muR * s0;
-    const aR = toRad(angle);
-    const cosA = Math.cos(aR);
-    const sinA = Math.sin(aR);
-
-    const gammaG = parseFloat(gammaGStr);
-    const gammaQ = parseFloat(gammaQStr);
-
-    const c1 = gammaG * cosA * gk + gammaQ * wk + gammaQ * 0.7 * cosA * sk;
-    const c2 = gammaG * cosA * gk + gammaQ * cosA * sk + gammaQ * 0.6 * wk;
-    const c3 = gammaG * cosA * gk + gammaQ * wk;
-    // 永久荷载控制的组合（GB 55001-2021：γG 取 1.35），旧版 1.0 永久荷载工况由它替代
-    const c3b = 1.35 * cosA * gk;
-    const sBasic = pickGoverning([c1, c2, c3, c3b]);
-
-    const c4 = gk * cosA + wk + 0.7 * sk * cosA;
-    const c5 = gk * cosA + sk * cosA + 0.6 * wk;
-    const c6 = gk + wk;
-    const sStd = pickGoverning([c4, c5, c6]);
-
-    const kMoment = spanType === 'continuous' ? 0.8 : 1.0;
-    const kDefl = spanType === 'continuous' ? 0.65 : 1.0;
-
-    const L = span / 1000;
-    const D1m = d1 / 1000;
-    const D2m = d2 / 1000;
-
-    const qBasic = sBasic * D2m; // 均布荷载基本组合线荷载 kN/m (= N/mm)
-    const mMax = kMoment * ((qBasic * L * L) / 8); // kN·m
-    const sigmaMax = (mMax * 1e6) / (section.W * 1000);
-    const bendUtil = (Math.abs(sigmaMax) / fa) * 100;
-    const bendOk = Math.abs(sigmaMax) <= fa;
-
-    const qStd = sStd * D2m; // 均布荷载标准组合线荷载 kN/m (= N/mm)
-    const fMax = kDefl * ((5 * Math.abs(qStd) * Math.pow(span, 4)) / (384 * E * (section.I * 1e4))); // mm
-    const deflLimit = span / 400;
-    const deflUtil = (Math.abs(fMax) / deflLimit) * 100;
-    const deflSpanDenom = Math.abs(fMax) > 1e-6 ? Math.round(span / Math.abs(fMax)) : null;
-    const deflOk = Math.abs(fMax) <= deflLimit;
-
-    const maxSpanBendMm =
-      Math.abs(qBasic) > 1e-9
-        ? Math.sqrt((8 * section.W * fa) / (kMoment * Math.abs(qBasic) * 1000)) * 1000
-        : Infinity;
-    const maxSpanDeflMm =
-      Math.abs(qStd) > 1e-9
-        ? Math.cbrt((384 * E * (section.I * 1e4)) / (5 * 400 * kDefl * Math.abs(qStd)))
-        : Infinity;
-    const maxAllowSpanMm = Math.min(maxSpanBendMm, maxSpanDeflMm);
-
-    const rv = (qBasic * L) / 2;
-    const rh = ((gammaG * sinA * gk + gammaQ * sinA * sk + gammaQ * sinA * wk) * D1m * D2m) / 2;
-    const fkh = frictionMu * boltTension;
-    const slipUtil = fkh > 1e-9 ? (rh / fkh) * 100 : rh === 0 ? 0 : Infinity;
-    const slipOk = rh <= fkh;
-
-    const allOk = bendOk && deflOk && slipOk;
-
-    return {
-      wk,
-      sk,
-      sBasic,
-      sStd,
-      mMax,
-      sigmaMax,
-      bendUtil,
-      bendOk,
-      fMax,
-      deflLimit,
-      deflUtil,
-      deflSpanDenom,
-      deflOk,
-      maxAllowSpanMm,
-      rv,
-      rh,
-      fkh,
-      slipUtil,
-      slipOk,
-      allOk,
-    };
-  }, [isValid, w0, muZ, betaZ, structType, betaGz, muS1, s0, muR, gk, angle, gammaGStr, gammaQStr, spanType, section.I, section.W, E, fa, d1, d2, span, boltTension, frictionMu]);
+  const result = useMemo(
+    () =>
+      computeColorSteelPurlin({
+        w0, muZ, betaZ, muS1, s0, muR, gk, angle, spanType,
+        sectionKey, customMode, customI, customW, boxB, boxH, boxT,
+        E, fa, d1, d2, span, boltTension, frictionMu, gammaGStr, gammaQStr, structType, betaGz,
+      }),
+    [w0, muZ, betaZ, muS1, s0, muR, gk, angle, spanType, sectionKey, customMode, customI, customW, boxB, boxH, boxT, E, fa, d1, d2, span, boltTension, frictionMu, gammaGStr, gammaQStr, structType, betaGz],
+  );
 
   const kpis: CalcKpiItem[] = [
     {

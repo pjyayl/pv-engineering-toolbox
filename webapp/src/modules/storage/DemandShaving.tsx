@@ -42,10 +42,12 @@ const COPY = {
     requiredPower: '储能放电功率配置',
     requiredEnergy: '所需可用容量（净）',
     requiredNominal: '所需额定容量（含 DoD）',
-    monthlySaving: '月需量节省（未含棘轮下限）',
+    monthlySaving: '月需量节省（含棘轮后）',
     ratchetFloor: '棘轮下限需量',
     effectiveCut: '有效可削减功率（棘轮后）',
     annualSaving: '年需量节省',
+    annualThroughput: '年削峰放电量',
+    annualCycles: '年等效削峰次数',
     capex: '项目投资',
     payback: '回收期（仅需量收益）',
     okMsg: (p: string, e: string) => `需配置约 ${p} kW / ${e} kWh 沿峰段持续放电，月需量节省已按棘轮下限折算。`,
@@ -78,10 +80,12 @@ const COPY = {
     requiredPower: 'Required discharge power',
     requiredEnergy: 'Required usable energy (net)',
     requiredNominal: 'Required rated capacity (incl. DoD)',
-    monthlySaving: 'Monthly demand saving (pre-ratchet)',
+    monthlySaving: 'Monthly demand saving (post-ratchet)',
     ratchetFloor: 'Ratchet floor demand',
     effectiveCut: 'Effective shavable power (post-ratchet)',
     annualSaving: 'Annual demand saving',
+    annualThroughput: 'Annual shaving throughput',
+    annualCycles: 'Annual shaving cycles',
     capex: 'Project investment',
     payback: 'Payback (demand savings only)',
     okMsg: (p: string, e: string) => `Configure ≈${p} kW / ${e} kWh to ride through the peak; monthly saving already reflects the ratchet floor.`,
@@ -111,7 +115,7 @@ export interface DemandShavingParams {
 export function computeDemandShaving(p: DemandShavingParams) {
   const {
     peakLoadKw, targetKw, peakDurationH, dodPct, efficiency,
-    demandPrice, demandMonths, ratchetPct, unitCostPerKwh, omPct,
+    demandPrice, demandMonths, ratchetPct, unitCostPerKwh, omPct, cyclingDaysPerMonth,
   } = p;
   const valid =
     Number.isFinite(peakLoadKw) && peakLoadKw > 0 &&
@@ -123,7 +127,8 @@ export function computeDemandShaving(p: DemandShavingParams) {
     Number.isFinite(demandMonths) && demandMonths >= 0 && demandMonths <= 12 &&
     Number.isFinite(ratchetPct) && ratchetPct >= 0 && ratchetPct <= 100 &&
     Number.isFinite(unitCostPerKwh) && unitCostPerKwh > 0 &&
-    Number.isFinite(omPct) && omPct >= 0;
+    Number.isFinite(omPct) && omPct >= 0 &&
+    Number.isFinite(cyclingDaysPerMonth) && cyclingDaysPerMonth >= 0 && cyclingDaysPerMonth <= 31;
   if (!valid) return null;
 
   const cutKw = peakLoadKw - targetKw;
@@ -135,6 +140,8 @@ export function computeDemandShaving(p: DemandShavingParams) {
   const effectiveCut = Math.max(0, peakLoadKw - effectiveTarget);
   const monthlySaving = effectiveCut * demandPrice;
   const annualSaving = monthlySaving * demandMonths;
+  const annualCycles = cyclingDaysPerMonth * demandMonths;
+  const annualThroughputKwh = effectiveCut * peakDurationH * annualCycles;
   const capex = requiredNominal * unitCostPerKwh;
   const om = (capex * omPct) / 100;
   const netAnnual = annualSaving - om;
@@ -149,6 +156,8 @@ export function computeDemandShaving(p: DemandShavingParams) {
     effectiveCut,
     monthlySaving,
     annualSaving,
+    annualCycles,
+    annualThroughputKwh,
     capex,
     payback,
     feasible: effectiveCut > 0,
@@ -198,7 +207,7 @@ export default function DemandShaving() {
               <NumberField label={copy.peakLoad} unit="kW" value={peakLoadKw} onChange={(v) => setField('peakLoadKw', v)} step={50} min={1} />
               <NumberField label={copy.targetKw} unit="kW" value={targetKw} onChange={(v) => setField('targetKw', v)} step={50} min={1} />
             </div>
-            <NumberField label={copy.peakDuration} unit="h/日" value={peakDurationH} onChange={(v) => setField('peakDurationH', v)} step={0.5} min={0.25} max={12} />
+            <NumberField label={copy.peakDuration} unit={locale === 'en' ? 'h/day' : 'h/日'} value={peakDurationH} onChange={(v) => setField('peakDurationH', v)} step={0.5} min={0.25} max={12} />
             <div className="calc-group-label">{copy.groupBatt}</div>
             <div className="calc-row-2col">
               <NumberField label={copy.dod} unit="%" value={dodPct} onChange={(v) => setField('dodPct', v)} step={1} min={10} max={100} />
@@ -230,6 +239,8 @@ export default function DemandShaving() {
               <ResultRow label={copy.effectiveCut} value={result.effectiveCut.toFixed(0)} unit="kW" tone={result.feasible ? 'good' : 'bad'} />
               <ResultRow label={copy.monthlySaving} value={Math.round(result.monthlySaving).toLocaleString()} unit={locale === 'en' ? 'CNY/mo' : '元/月'} />
               <ResultRow label={copy.annualSaving} value={Math.round(result.annualSaving).toLocaleString()} unit={locale === 'en' ? 'CNY/yr' : '元/年'} tone="good" />
+              <ResultRow label={copy.annualCycles} value={String(result.annualCycles)} unit={locale === 'en' ? 'cycles/yr' : '次/年'} />
+              <ResultRow label={copy.annualThroughput} value={Math.round(result.annualThroughputKwh).toLocaleString()} unit="kWh" />
               <ResultRow label={copy.capex} value={Math.round(result.capex).toLocaleString()} unit={locale === 'en' ? 'CNY' : '元'} />
               <ResultRow label={copy.payback} value={result.payback !== null ? result.payback.toFixed(1) : '∞'} unit={result.payback !== null ? (locale === 'en' ? 'yr' : '年') : undefined} tone={result.payback !== null && result.payback <= 7 ? 'good' : 'warn'} />
               {result.feasible ? (

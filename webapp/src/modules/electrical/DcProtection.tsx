@@ -9,7 +9,7 @@ const DEFAULTS = {
   vocCoeff: -0.25,
   isc: 14.4,
   imp: 13.6,
-  seriesFuseRating: 20,
+  seriesFuseRating: 25,
   moduleMaxSeriesFuse: 25,
   parallelStrings: 8,
   tMin: -20,
@@ -18,15 +18,15 @@ const DEFAULTS = {
   cableIz: 32,
   switchUtilization: 'DC-PV2' as string,
   switchVoltage: 1500,
-  modulesPerString: 24,
+  modulesPerString: 21,
 };
 
 const COPY = {
   zh: {
     title: '光伏直流侧保护选型',
     description:
-      '按 IEC 62548 / IEC 61643-31 校核组串熔断器、直流 SPD 与隔离开关：组串熔断器须满足 1.25·Isc·(N−1) < In < min(组件最大串联熔断器, 电缆 Iz)；SPD 持续工作电压 Ucpv ≥ 1.2×Voc,collector(Tmin)；隔离开关按 DC-PV 利用类别与额定电压选型。',
-    note: '反向电流按并联组串数折算（N−1 路向故障组串倒灌）；双面增益放大 Isc 后参与熔断器下限校核。熔断器时间-电流特性与组件厂家最大串联熔断器额定以规格书为准；SPD 预警等级（Type II）与通流容量按当地雷电流等级另行选型。',
+      '按 IEC 62548 / IEC 61643-31 校核组串熔断器、直流 SPD 与隔离开关：单串熔断器额定须满足 1.5·Isc(含双面) ≤ In ≤ min(组件最大串联熔断器, 电缆 Iz)，并联 (N−1) 支路倒灌仅决定是否需加熔断器及能否可靠熔断；SPD Ucpv ≥ 1.2×Voc,collector(Tmin)；隔离开关按 DC-PV 利用类别与额定电压选型。',
+    note: '依据 IEC 62548：单串熔断器持续耐流下限为 1.5×Isc(含双面)，避免强辐照误熔断；(N−1) 路健康组串向单路故障组串的反向倒灌电流 1.25·Isc·(N−1) 若大于组件最大串联熔断器限值（通常 N≥3）则必须加装熔断器且倒灌须足以在故障时动作（≥1.45·In）。SPD 与开关校核按极端低温开路电压。',
     groupModule: '组件参数',
     groupFuse: '组串熔断器',
     groupSpd: '直流 SPD',
@@ -46,17 +46,25 @@ const COPY = {
     switchVoltage: '隔离开关额定电压',
     vocCold: '低温开路电压 Voc(Tmin)',
     vocCollector: '组串开路电压（低温，整串）',
-    fuseLower: '熔断器下限 1.25·Isc·(N−1)（含双面）',
+    fuseLower: '单串熔断器下限 1.5·Isc(含双面)',
     fuseUpper: '熔断器上限 min(组件限, Iz)',
+    reverseCurrent: '故障反向倒灌 1.25·Isc·(N−1)',
+    fuseRequiredLabel: '是否须装串联熔断器',
+    fuseNeededYes: '是（倒灌超组件限值）',
+    fuseNeededNo: '可免装（N≤2 倒灌未超限）',
     fuseOk: '组串熔断器校核',
     spdRequired: 'SPD 所需 Ucpv ≥ 1.2×Voc,collector',
     spdOk: '直流 SPD 校核',
     switchOk: '隔离开关校核',
     pass: '满足',
     fail: '不满足',
+    switchPv0: 'DC-PV0（仅无载）',
+    switchPv1: 'DC-PV1（带载操作）',
+    switchPv2: 'DC-PV2（带载+频繁操作）',
     okMsg: '熔断器、SPD 与隔离开关三项均在规范窗口内，可按拟选规格采购（最终以厂家规格书复核）。',
-    fuseLowMsg: (lo: string, v: string) => `熔断器额定 ${v} A 小于下限 ${lo} A，反向倒灌可能烧毁故障组串，请加大熔断器或拆分并联支路。`,
-    fuseHighMsg: (v: string, hi: string) => `熔断器额定 ${v} A 超过上限 ${hi} A（组件/电缆限值），误动作与电缆过热风险，请降低熔断器额定或升级电缆。`,
+    fuseLowMsg: (lo: string, v: string) => `熔断器额定 ${v} A 小于单串连续耐流下限 ${lo} A，强辐照工况易误熔断，请选更高额定或核查双面增益。`,
+    fuseHighMsg: (v: string, hi: string) => `熔断器额定 ${v} A 超过上限 ${hi} A（组件允许/电缆 Iz 限值），故障时组件及电缆有过热损坏风险，请降低 In 或升级电缆。`,
+    fuseClearMsg: (rev: string, req: string) => `当前并联路数下的反向故障电流 ${rev} A 不足 1.45×In（${req} A），故障时熔断器可能拒动，请核查拓扑或降低 In。`,
     spdMsg: (req: string, v: string) => `SPD Ucpv ${v} V 小于所需 ${req} V，低温开路电压下可能击穿，请选更高 Ucpv 等级。`,
     switchMsg: '隔离开关须为 DC-PV1 以上利用类别且额定电压覆盖组串开路电压，当前选择不满足。',
     invalidMsg: '请输入有效值：Voc > 0、温度系数为负、Isc/Imp > 0、并联组串数 ≥ 1、Tmin 为数值、熔断器/电缆/SPD 电压电流 > 0。',
@@ -67,8 +75,8 @@ const COPY = {
   en: {
     title: 'PV DC-Side Protection Selection',
     description:
-      'Per IEC 62548 / IEC 61643-31: string fuse must satisfy 1.25·Isc·(N−1) < In < min(module max series fuse, cable Iz); SPD continuous voltage Ucpv ≥ 1.2×Voc,collector(Tmin); DC switch by DC-PV utilization category and voltage rating.',
-    note: 'Reverse current is credited to the (N−1) healthy strings feeding a faulted string; bifacial gain inflates Isc before the fuse lower-bound check. Fuse time-current and the module max series-fuse rating follow the datasheet; SPD type (II) and discharge rating follow the local lightning level.',
+      'Per IEC 62548 / IEC 61643-31: string fuse rating must satisfy 1.5·Isc(bifacial) ≤ In ≤ min(module max series fuse, cable Iz), while (N−1) backfeed determines whether fuses are required and clear faults; SPD Ucpv ≥ 1.2×Voc,collector(Tmin); isolator rated by DC-PV category and voltage.',
+    note: 'Per IEC 62548: continuous fuse floor is 1.5×Isc (with bifacial gain) to prevent nuisance blowing. Reverse current 1.25·Isc·(N−1) from (N−1) healthy strings determines if fuses are mandatory (> module limit) and whether it exceeds 1.45·In to clear reliably.',
     groupModule: 'Module parameters',
     groupFuse: 'String fuse',
     groupSpd: 'DC SPD',
@@ -88,17 +96,25 @@ const COPY = {
     switchVoltage: 'Switch rated voltage',
     vocCold: 'Voc at Tmin',
     vocCollector: 'String Voc at Tmin (whole string)',
-    fuseLower: 'Fuse lower bound 1.25·Isc·(N−1) (incl. bifacial)',
+    fuseLower: 'Fuse lower bound 1.5·Isc (incl. bifacial)',
     fuseUpper: 'Fuse upper bound min(module limit, Iz)',
+    reverseCurrent: 'Fault reverse current 1.25·Isc·(N−1)',
+    fuseRequiredLabel: 'Series fuse required',
+    fuseNeededYes: 'Yes (backfeed > module max)',
+    fuseNeededNo: 'Optional (N≤2 backfeed within limit)',
     fuseOk: 'String fuse check',
     spdRequired: 'SPD requires Ucpv ≥ 1.2×Voc,collector',
     spdOk: 'DC SPD check',
     switchOk: 'Isolator check',
     pass: 'Pass',
     fail: 'Fail',
+    switchPv0: 'DC-PV0 (no-load only)',
+    switchPv1: 'DC-PV1 (under load)',
+    switchPv2: 'DC-PV2 (load + frequent ops)',
     okMsg: 'Fuse, SPD and isolator all sit inside their normative windows — proceed to procurement (final check against datasheets).',
-    fuseLowMsg: (lo: string, v: string) => `Fuse ${v} A is below the ${lo} A lower bound — reverse backfeed may destroy the faulted string; upsize the fuse or split branches.`,
-    fuseHighMsg: (v: string, hi: string) => `Fuse ${v} A exceeds the ${hi} A upper bound (module/cable limit) — nuisance-trip and cable-overheat risk; downsize the fuse or upsize the cable.`,
+    fuseLowMsg: (lo: string, v: string) => `Fuse ${v} A is below the ${lo} A single-string continuous floor (1.5·Isc) — nuisance melting risk under high irradiance; upsize In or verify bifacial factor.`,
+    fuseHighMsg: (v: string, hi: string) => `Fuse ${v} A exceeds the ${hi} A upper bound (module/cable limit) — module/cable overheat risk; downsize In or upsize the cable.`,
+    fuseClearMsg: (rev: string, req: string) => `Reverse fault current (${rev} A) is below 1.45×In (${req} A) and may fail to clear the faulted string reliably; review stringing or reduce In.`,
     spdMsg: (req: string, v: string) => `SPD Ucpv ${v} V is below the required ${req} V — it may break down at cold Voc; choose a higher Ucpv class.`,
     switchMsg: 'The isolator needs a DC-PV1+ utilization category and a voltage rating covering string Voc; the current choice does not satisfy this.',
     invalidMsg: 'Enter valid values: Voc > 0, coefficient negative, Isc/Imp > 0, parallel strings ≥ 1, Tmin numeric, fuse/cable/SPD ratings > 0.',
@@ -151,11 +167,15 @@ export function computeDcProtection(p: DcProtectionParams) {
   const vocCold = voc * (1 + (vocCoeff / 100) * (tMin - 25));
   const vocCollector = Math.round(modulesPerString) * vocCold;
   const iscEff = isc * (1 + bifacialGainPct / 100);
-  const fuseLower = 1.25 * iscEff * Math.max(0, n - 1);
+  // IEC 62548 单串熔断器防误熔下限 1.5·Isc_eff；(N−1) 反向电流决定是否须装熔断器及能否可靠熔断
+  const fuseLower = 1.5 * iscEff;
   const fuseUpper = Math.min(moduleMaxSeriesFuse, cableIz);
-  const fuseLowOk = seriesFuseRating > fuseLower;
-  const fuseHighOk = seriesFuseRating < fuseUpper;
-  const fuseOk = fuseLowOk && fuseHighOk;
+  const reverseCurrent = 1.25 * iscEff * Math.max(0, n - 1);
+  const fuseRequired = reverseCurrent > moduleMaxSeriesFuse;
+  const fuseLowOk = seriesFuseRating >= fuseLower - 1e-9;
+  const fuseHighOk = seriesFuseRating <= fuseUpper + 1e-9;
+  const fuseClearOk = !fuseRequired || reverseCurrent >= 1.45 * seriesFuseRating - 1e-9;
+  const fuseOk = fuseLowOk && fuseHighOk && fuseClearOk;
 
   const spdRequired = 1.2 * vocCollector;
   const spdOk = spdUcpv >= spdRequired;
@@ -170,8 +190,11 @@ export function computeDcProtection(p: DcProtectionParams) {
     iscEff,
     fuseLower,
     fuseUpper,
+    reverseCurrent,
+    fuseRequired,
     fuseLowOk,
     fuseHighOk,
+    fuseClearOk,
     fuseOk,
     spdRequired,
     spdOk,
@@ -245,9 +268,9 @@ export default function DcProtection() {
               value={switchUtilization}
               onChange={(v) => setField('switchUtilization', v)}
               options={[
-                { value: 'DC-PV0', label: 'DC-PV0（仅无载）' },
-                { value: 'DC-PV1', label: 'DC-PV1（带载操作）' },
-                { value: 'DC-PV2', label: 'DC-PV2（带载+频繁操作）' },
+                { value: 'DC-PV0', label: copy.switchPv0 },
+                { value: 'DC-PV1', label: copy.switchPv1 },
+                { value: 'DC-PV2', label: copy.switchPv2 },
               ]}
             />
             <NumberField label={copy.switchVoltage} unit="V" value={switchVoltage} onChange={(v) => setField('switchVoltage', v)} step={50} min={50} />
@@ -260,6 +283,8 @@ export default function DcProtection() {
               <ResultRow label={copy.vocCollector} value={result.vocCollector.toFixed(0)} unit="V" tone="good" />
               <ResultRow label={copy.fuseLower} value={result.fuseLower.toFixed(1)} unit="A" />
               <ResultRow label={copy.fuseUpper} value={result.fuseUpper.toFixed(1)} unit="A" />
+              <ResultRow label={copy.reverseCurrent} value={result.reverseCurrent.toFixed(1)} unit="A" />
+              <ResultRow label={copy.fuseRequiredLabel} value={result.fuseRequired ? copy.fuseNeededYes : copy.fuseNeededNo} tone={result.fuseRequired ? 'warn' : 'default'} />
               <ResultRow label={copy.fuseOk} value={result.fuseOk ? copy.pass : copy.fail} tone={result.fuseOk ? 'good' : 'bad'} />
               <ResultRow label={copy.spdRequired} value={result.spdRequired.toFixed(0)} unit="V" />
               <ResultRow label={copy.spdOk} value={result.spdOk ? copy.pass : copy.fail} tone={result.spdOk ? 'good' : 'bad'} />
@@ -270,6 +295,9 @@ export default function DcProtection() {
               ) : null}
               {!result.fuseHighOk ? (
                 <ResultMessage tone="bad">{copy.fuseHighMsg(seriesFuseRating.toFixed(0), result.fuseUpper.toFixed(1))}</ResultMessage>
+              ) : null}
+              {!result.fuseClearOk ? (
+                <ResultMessage tone="bad">{copy.fuseClearMsg(result.reverseCurrent.toFixed(1), (1.45 * seriesFuseRating).toFixed(1))}</ResultMessage>
               ) : null}
               {!result.spdOk ? (
                 <ResultMessage tone="bad">{copy.spdMsg(result.spdRequired.toFixed(0), spdUcpv.toFixed(0))}</ResultMessage>
