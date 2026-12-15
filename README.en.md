@@ -30,7 +30,7 @@ A collection of offline calculators for PV and battery-storage engineering: **8 
 
 <p align="center"><img width="100%" src="docs/screenshot-home.en.webp" alt="Home"></p>
 
-<p align="center"><sub>Home: eight categories, one line of scope each — expand one to see its calculators. The four counters are categories, tools, favourites, and how many shared parameters are already populated</sub></p>
+<p align="center"><sub>Home: Hero card with summary metrics, Favorites / Recent / Quick Starters, and a balanced two-column Bento directory for direct access to all 56 calculators</sub></p>
 
 <p align="center"><img width="100%" src="docs/screenshot-calculator.en.webp" alt="Calculator page"></p>
 
@@ -43,13 +43,13 @@ A collection of offline calculators for PV and battery-storage engineering: **8 
 </tr>
 <tr>
 <td><sub>Calculation book: each calculation is stored as an entry with its inputs, results and a note; reorder, annotate, export Markdown / CSV or print to PDF</sub></td>
-<td><sub>Dark theme: 15:1 body contrast, and the neutral chart bars get their own colour token instead of borrowing the border colour</sub></td>
+<td><sub>Dark theme: crisp high-contrast charcoal canvas with tabular figures, dedicated chart tokens, and unified rounded surfaces</sub></td>
 </tr>
 </table>
 
 <p align="center"><img width="420" src="docs/screenshot-mobile.en.webp" alt="Mobile layout"></p>
 
-<p align="center"><sub>Single-column layout at 390 px: the category tree becomes a dropdown, touch targets are 32–36 px, no horizontal overflow</sub></p>
+<p align="center"><sub>Single-column layout at 390 px: the category tree becomes a dropdown, Bento cards stack cleanly with 32–36 px touch targets and zero horizontal overflow</sub></p>
 
 ---
 
@@ -87,7 +87,7 @@ The two builds are identical — same front end. The desktop version is only a W
 
 ## Controls and shortcuts
 
-**Home**: eight categories, one row each (number / name / one-line scope / count). Expanding a row shows that category's calculators, so you never scroll through all 56. The "shared parameters" counter shows how many cross-calculator values are already filled in — the higher it is, the more intermediate results are available to pull into other pages.
+**Home**: shows the Hero overview, quick-access cards (Favorites / Recents / Quick Starters), and a two-column Bento category directory exposing all 56 calculators at a glance. The "shared parameters" counter shows how many cross-calculator values are already populated and ready to pull into downstream pages.
 
 **Sidebar**: collapsible by category. Opening a calculator expands its category automatically and scrolls it into view; clicking *Overview* collapses everything.
 
@@ -296,8 +296,8 @@ The whole chain takes about ten minutes — far less than rebuilding the spreads
 
 - **Front end**: React 18 + TypeScript + Vite, no UI framework — all styling is hand-written CSS (~3200 lines)
 - **Architecture**: registry pattern. Adding a calculator takes three edits: `modules/<category>/Xxx.tsx`, one entry in `registry.ts`, one mapping in `componentMap.tsx`. Layout code does not change
-- **Single-file export**: a custom build script inlines all JS and CSS into one HTML file (~1.12 MB) with zero external requests
-- **Desktop shell**: C++ / Win32 + WebView2, assets compiled into the executable (~1.33 MB), loaded from memory at startup
+- **Single-file export**: a custom build script inlines all JS and CSS into one HTML file (~1.16 MB) with zero external requests
+- **Desktop shell**: C++ / Win32 + WebView2, assets compiled into the executable (~1.35 MB), loaded from memory at startup
 - **Bilingual**: each module keeps a `COPY = { zh, en }` dictionary; units live in `components/units.ts` so English mode never leaks Chinese units
 - **Parameter linking**: `state/sharedValues.ts` holds 13 cross-calculator values (wk, capacity, tilt…) in a one-way producer → consumer relation so pages cannot overwrite each other
 - **Persistence**: localStorage for projects and inputs, with type validation on read — syntactically valid but wrongly typed data falls back to defaults instead of rendering a blank page
@@ -312,7 +312,7 @@ cd webapp
 npm install
 npm run dev          # hot reload at http://localhost:5173
 npx tsc --noEmit     # type check
-npm test             # 53 golden-value unit tests
+npm test             # 56 golden-value and regression tests
 npm run export:html  # writes 完整应用-双击打开.html to the parent directory
 
 # Windows desktop app (needs MSVC + WebView2 SDK)
@@ -358,7 +358,7 @@ The HTML build opens in a mobile browser — categories become a dropdown, the i
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version **1.1.0** (2026-12-12): interface rebuilt in an engineering-drawing direction, CSP blank-page bug fixed, calculators 37 → 56.
+See [CHANGELOG.md](CHANGELOG.md). Current version **1.2.0** (2026-12-15): Apple/macOS precision workbench UI redesign plus 12 engineering model, state-isolation, and export fixes.
 
 ---
 
